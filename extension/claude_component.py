@@ -38,6 +38,9 @@ class Handler(unohelper.Base, XDispatchProvider, XDispatch, XInitialization, XSe
             if url.Path == "ask":
                 from claudelo import ask
                 ask.ask(self.ctx, self.frame)
+            elif url.Path == "window":
+                from claudelo import chatserver
+                chatserver.open_window(self.ctx)
             elif url.Path == "panel":
                 helper = self.ctx.ServiceManager.createInstanceWithContext(
                     "com.sun.star.frame.DispatchHelper", self.ctx)

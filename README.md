@@ -3,8 +3,8 @@
 Two ways to use Claude with LibreOffice on Linux:
 
 1. **An extension inside LibreOffice.** Adds a *Claude* menu, an **Ask Claude**
-   command (Ctrl+Alt+J) and a **Claude chat panel** in the sidebar
-   (Ctrl+Shift+Alt+J). It uses your existing Claude Code login (`claude`), so
+   command (Ctrl+Alt+J), a **chat window** (Ctrl+Alt+Space) and a **chat panel**
+   in the sidebar (Ctrl+Shift+Alt+J). It uses your existing Claude Code login (`claude`), so
    you don't need an API key.
 2. **An MCP server.** Gives Claude (Claude Code, Claude Desktop, any MCP client)
    tools to read, create, edit, convert and render LibreOffice and Office files,
@@ -52,6 +52,21 @@ With nothing selected, it can write at the cursor (Writer) or into the selected
 cell (Calc). Each change is a single Undo step. Answers take a few seconds;
 LibreOffice stays usable while you wait.
 
+### Chat window (Ctrl+Alt+Space or Claude ▸ Open Claude Chat Window)
+
+A separate window with a full chat interface: answers stream in as they're
+written, Markdown is rendered, and each answer has **Copy**, **Insert** and
+**Replace selection** buttons. It works on whichever document you used last;
+the header shows which one and what's selected. **Enter** sends,
+**Shift+Enter** adds a new line. The Selection / Whole doc / Can edit toggles
+work like the panel's.
+
+It's a small GTK window around WebKitGTK (`webkit2gtk-4.1` and
+`python-gobject`). Without those it opens in Chrome or Chromium app mode, or
+your browser. Behind it is a web server inside LibreOffice that listens only on
+127.0.0.1, on a random port, and requires a random key that changes each time
+LibreOffice starts.
+
 ### Chat panel (Ctrl+Shift+Alt+J or the speech-bubble tab in the sidebar)
 
 A conversation that remembers what you said earlier (per document window).
@@ -83,13 +98,35 @@ Optional: `~/.config/claude-libreoffice/config.json`
 }
 ```
 
+Personal look for the chat window: add a `"window"` section. It stays on your
+machine, so you can use your own logo and colours:
+
+```json
+{
+  "window": {
+    "name": "Claude",
+    "logo": "~/Pictures/my-logo.svg",
+    "theme": "auto",
+    "font": "Inter, sans-serif",
+    "response_font": "Georgia, serif",
+    "greeting": "What are we working on?",
+    "colors": { "accent": "#c96442", "bg": "#faf9f5" },
+    "colors_dark": { "accent": "#d97757", "bg": "#262624" }
+  }
+}
+```
+
+Colour names: `bg`, `surface`, `surface-2`, `border`, `text`, `muted`,
+`accent`, `accent-text`, `user-bubble`, `code-bg`. `theme` is `auto`, `light`
+or `dark`. Reopen the window to apply changes.
+
 All keys are optional. `model` picks a faster or cheaper model; the default is
 Claude Code's default. `mcp_server` defaults to `run.sh` in the folder you built
 the extension from. Errors are logged to `~/.cache/claude-libreoffice/log.txt`.
 
 ### Privacy
 
-The extension sends text to Claude only when you click Send or Ask Claude: your
+The extension sends text to Claude only when you send a message or use Ask Claude: your
 instruction, plus your selection and/or the whole document if those options are
 on. It runs `claude -p` with no built-in tools (no shell, no file access). With
 "Let Claude edit the document" on, Claude also gets the LibreOffice MCP tools.
@@ -136,6 +173,7 @@ Env vars: `LO_MCP_LIVE_PORT` (2002), `LO_MCP_WORKER_PORT` (2003), `LO_MCP_CACHE`
 ```sh
 .venv/bin/python tests/smoke.py /tmp/lo-mcp-test        # MCP server tools
 .venv/bin/python tests/ext_test.py /tmp/lo-ext-profile  # extension (add --no-claude to skip live Claude calls)
+.venv/bin/python tests/chat_test.py /tmp/lo-chat-profile # chat window server (--serve keeps it running to try the page)
 ```
 
 Both start their own LibreOffice with a throwaway profile.

@@ -12,6 +12,11 @@
             <prop oor:name="Title" oor:type="xs:string"><value>Ask Claude…	Ctrl+Alt+J</value></prop>
             <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
           </node>
+          <node oor:name="m0" oor:op="replace">
+            <prop oor:name="URL" oor:type="xs:string"><value>claudelo:window</value></prop>
+            <prop oor:name="Title" oor:type="xs:string"><value>Open Claude Chat Window	Ctrl+Alt+Space</value></prop>
+            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
+          </node>
           <node oor:name="m2" oor:op="replace">
             <prop oor:name="URL" oor:type="xs:string"><value>claudelo:panel</value></prop>
             <prop oor:name="Title" oor:type="xs:string"><value>Claude Chat Panel	Ctrl+Shift+Alt+J</value></prop>

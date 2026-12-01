@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -258,13 +259,18 @@ def ensure_live_port(port: int, profile_url: str | None = None) -> None:
 
 def run_claude(prompt: str, system: str, session_id: str | None = None,
                allow_edit: bool = False, cfg: dict | None = None,
-               procs: list | None = None) -> Answer:
+               procs: list | None = None,
+               on_event: Callable[[dict], None] | None = None) -> Answer:
     """Run `claude -p` and return its answer. Blocking: call from a worker thread.
-    With allow_edit, Claude gets only the LibreOffice MCP tools, pre-approved."""
+    With allow_edit, Claude gets only the LibreOffice MCP tools, pre-approved.
+    With on_event, the answer streams: on_event({"type": "delta", "text": ...})
+    for each chunk of text and {"type": "tool", "name": ...} when a tool starts."""
     cfg = cfg or config()
     try:
         exe = find_claude(cfg)
-        cmd = [exe, "-p", "--output-format", "json", "--permission-mode", "default",
+        fmt = ["--output-format", "stream-json", "--verbose", "--include-partial-messages"] if on_event \
+            else ["--output-format", "json"]
+        cmd = [exe, "-p", *fmt, "--permission-mode", "default",
                "--system-prompt", system, "--tools", "", "--strict-mcp-config"]
         if allow_edit:
             ensure_live_port(int(cfg["live_port"]), cfg.get("user_installation"))
@@ -286,20 +292,38 @@ def run_claude(prompt: str, system: str, session_id: str | None = None,
                              cwd=workdir, env=env, text=True, start_new_session=True)
         if procs is not None:
             procs.append(p)
+        killer = threading.Timer(float(cfg["timeout"]), p.kill)
+        killer.start()
         try:
-            out, err = p.communicate(prompt, timeout=float(cfg["timeout"]))
-        except subprocess.TimeoutExpired:
-            p.kill()
-            return Answer(error="Claude took too long and was stopped.")
+            if on_event is None:
+                out, err = p.communicate(prompt)
+                lines = [out]
+            else:
+                p.stdin.write(prompt)
+                p.stdin.close()
+                lines = []
+                for line in p.stdout:
+                    lines.append(line)
+                    _forward(line, on_event)
+                err = p.stderr.read()
+                p.wait()
         finally:
+            killer.cancel()
             if procs is not None and p in procs:
                 procs.remove(p)
-        if p.returncode < 0:
+        if p.returncode is not None and p.returncode < 0:
             return Answer(error="Stopped.")
-        try:
-            data = json.loads(out)
-        except json.JSONDecodeError:
-            msg = (err or out).strip()[-800:] or f"claude exited with code {p.returncode}"
+        data = None
+        for line in reversed(lines):
+            try:
+                d = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if d.get("type") == "result" or on_event is None:
+                data = d
+                break
+        if data is None:
+            msg = (err or "".join(lines)).strip()[-800:] or f"claude exited with code {p.returncode}"
             log(f"claude failed: {msg}")
             return Answer(error=msg)
         text = (data.get("result") or "").strip()
@@ -309,6 +333,41 @@ def run_claude(prompt: str, system: str, session_id: str | None = None,
     except Exception as e:
         log("run_claude: " + traceback.format_exc())
         return Answer(error=str(e))
+
+
+def _forward(line: str, on_event: Callable[[dict], None]) -> None:
+    """Turn one stream-json line into a simple event."""
+    try:
+        e = json.loads(line)
+    except json.JSONDecodeError:
+        return
+    if e.get("type") != "stream_event":
+        return
+    ev = e.get("event", {})
+    if ev.get("type") == "content_block_delta" and ev.get("delta", {}).get("type") == "text_delta":
+        on_event({"type": "delta", "text": ev["delta"]["text"]})
+    elif ev.get("type") == "content_block_start":
+        block = ev.get("content_block", {})
+        if block.get("type") == "tool_use":
+            on_event({"type": "tool", "name": block.get("name", "").replace("mcp__libreoffice__", "")})
+        elif block.get("type") == "text":
+            on_event({"type": "block"})
+
+
+def md_to_plain(text: str) -> str:
+    """Markdown answer -> plain text for putting into a document."""
+    out = []
+    for line in text.split("\n"):
+        if line.strip().startswith("```"):
+            continue
+        line = re.sub(r"^\s{0,3}#{1,6}\s+", "", line)
+        line = re.sub(r"^(\s*)[-*+]\s+", r"\1• ", line)
+        line = re.sub(r"(\*\*|__)(.+?)\1", r"\2", line)
+        line = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"\1", line)
+        line = re.sub(r"`([^`]+)`", r"\1", line)
+        line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
+        out.append(line)
+    return "\n".join(out).strip()
 
 
 # --------------------------------------------------------------------------

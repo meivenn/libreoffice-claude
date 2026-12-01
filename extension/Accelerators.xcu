@@ -6,6 +6,9 @@
       <node oor:name="J_MOD1_MOD2" oor:op="replace">
         <prop oor:name="Command"><value xml:lang="en-US">claudelo:ask</value></prop>
       </node>
+      <node oor:name="SPACE_MOD1_MOD2" oor:op="replace">
+        <prop oor:name="Command"><value xml:lang="en-US">claudelo:window</value></prop>
+      </node>
       <node oor:name="J_SHIFT_MOD1_MOD2" oor:op="replace">
         <prop oor:name="Command"><value xml:lang="en-US">claudelo:panel</value></prop>
       </node>
