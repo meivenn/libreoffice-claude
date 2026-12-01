@@ -24,6 +24,13 @@ document"** option lets Claude change the open document directly.
 - [`uv`](https://docs.astral.sh/uv/), only for the MCP server
 - `zip`, only to build the extension
 
+## Install
+
+```sh
+git clone https://github.com/meivenn/libreoffice-claude.git
+cd libreoffice-claude
+```
+
 ## 1. The extension
 
 ```sh
@@ -69,7 +76,7 @@ Optional: `~/.config/claude-libreoffice/config.json`
 {
   "claude": "/path/to/claude",
   "model": "claude-sonnet-5-5",
-  "mcp_server": "~/libreoffice-mcp/run.sh",
+  "mcp_server": "/path/to/libreoffice-claude/run.sh",
   "live_port": 2002,
   "timeout": 600,
   "max_doc_chars": 80000
@@ -77,8 +84,8 @@ Optional: `~/.config/claude-libreoffice/config.json`
 ```
 
 All keys are optional. `model` picks a faster or cheaper model; the default is
-Claude Code's default. Set `mcp_server` if you cloned this repo somewhere other
-than `~/libreoffice-mcp`. Errors are logged to `~/.cache/claude-libreoffice/log.txt`.
+Claude Code's default. `mcp_server` defaults to `run.sh` in the folder you built
+the extension from. Errors are logged to `~/.cache/claude-libreoffice/log.txt`.
 
 ### Privacy
 
@@ -90,10 +97,10 @@ on. It runs `claude -p` with no built-in tools (no shell, no file access). With
 ## 2. The MCP server
 
 ```sh
-claude mcp add --scope user libreoffice -- ~/libreoffice-mcp/run.sh
+claude mcp add --scope user libreoffice -- "$PWD/run.sh"     # from the repo folder
 ```
 
-(Use the path where you cloned the repo.) `run.sh` creates `.venv` on first
+`run.sh` creates `.venv` on first
 start, with system site-packages so it can import `uno`. Start a new Claude
 session afterwards.
 

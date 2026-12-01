@@ -35,8 +35,17 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+BUILD_INFO = os.path.join(os.path.dirname(__file__), "build_info.json")  # written by build-extension.sh
+
+
 def config() -> dict:
+    """Defaults, then where the repo was when the extension was built, then the user's config."""
     cfg = dict(DEFAULTS)
+    try:
+        with open(BUILD_INFO) as f:
+            cfg.update(json.load(f))
+    except Exception:
+        pass
     try:
         with open(CONFIG_PATH) as f:
             cfg.update(json.load(f))

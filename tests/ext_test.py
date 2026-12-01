@@ -78,6 +78,11 @@ try:
 
     server.LIVE_PORT = 2005
     check("MCP read_active_document (unsaved doc)", "Intro paragraph." in server.read_active_document())
+    server.insert_text("TAIL ONE\nTAIL TWO", at="end")
+    en = text.createEnumeration(); paras = []
+    while en.hasMoreElements(): paras.append(en.nextElement().getString())
+    check("MCP insert_text at end", paras[-2:] == ["TAIL ONE", "TAIL TWO"], repr(paras))
+    doc.getUndoManager().undo(); doc.getUndoManager().undo(); doc.getUndoManager().undo()
     check("profile detected", core.user_installation(ctx) == purl, f"{core.user_installation(ctx)} vs {purl}")
     if use_claude:
         # edit mode: Claude changes the open document itself through the MCP server

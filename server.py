@@ -409,6 +409,14 @@ def _writer_text(doc) -> str:
     return "\n".join(out)
 
 
+def _insert_paragraphs(text_obj, cursor, s: str) -> None:
+    """Insert s at cursor; each newline becomes a real paragraph break."""
+    for i, line in enumerate(s.split("\n")):
+        if i:
+            text_obj.insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
+        text_obj.insertString(cursor, line, False)
+
+
 def _sheet(doc, name: str | None, create: bool = False):
     sheets = doc.getSheets()
     if name is None:
@@ -918,21 +926,37 @@ def get_selection() -> dict:
 
 
 @tool
-def insert_text(text: str, replace_selection: bool = False) -> str:
-    """Type text into the active LibreOffice window: at the cursor in Writer (or over
-    the selection), into the selected cell in Calc ('=' for formulas), or into the
-    selected text box in Impress (appended, or replacing its text)."""
+def insert_text(text: str, replace_selection: bool = False,
+                at: Literal["cursor", "start", "end"] = "cursor") -> str:
+    """Type text into the active LibreOffice window. Writer: at the cursor (or over the
+    selection with replace_selection), or as new paragraphs at the start/end of the
+    document with at='start'/'end'; newlines make paragraphs. Calc: into the selected
+    cell ('=' for formulas). Impress: into the selected text box (appended, or replacing)."""
     with _lock:
         doc, _ = _active()
         kind = _kind(doc)
         ctrl = doc.getCurrentController()
         if kind == "text":
+            body = doc.getText()
+            if at in ("start", "end"):
+                cur = body.createTextCursor()
+                if at == "end":
+                    cur.gotoEnd(False)
+                    if body.getString():
+                        body.insertControlCharacter(cur, PARAGRAPH_BREAK, False)
+                    _insert_paragraphs(body, cur, text)
+                else:
+                    cur.gotoStart(False)
+                    _insert_paragraphs(body, cur, text)
+                    if body.getString() != text:
+                        body.insertControlCharacter(cur, PARAGRAPH_BREAK, False)
+                return f"Inserted text at the {at} of the document"
             vc = ctrl.getViewCursor()
             if replace_selection:
-                vc.setString(text)
+                vc.setString("")
             else:
                 vc.collapseToEnd()
-                vc.getText().insertString(vc, text, False)
+            _insert_paragraphs(vc.getText(), vc, text)
             return "Inserted text in Writer"
         if kind == "spreadsheet":
             sel = ctrl.getSelection()
