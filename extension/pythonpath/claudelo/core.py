@@ -257,12 +257,20 @@ def ensure_live_port(port: int, profile_url: str | None = None) -> None:
     raise RuntimeError(f"LibreOffice didn't open control port {port}.")
 
 
+# LibreOffice MCP tools that only read; in "ask" mode everything else needs the user's OK
+READ_ONLY_TOOLS = ("read_document", "list_slides", "read_sheet", "get_active_document",
+                   "read_active_document", "get_selection")
+
+
 def run_claude(prompt: str, system: str, session_id: str | None = None,
                allow_edit: bool = False, cfg: dict | None = None,
                procs: list | None = None,
-               on_event: Callable[[dict], None] | None = None) -> Answer:
+               on_event: Callable[[dict], None] | None = None,
+               approval: tuple[str, str] | None = None) -> Answer:
     """Run `claude -p` and return its answer. Blocking: call from a worker thread.
     With allow_edit, Claude gets only the LibreOffice MCP tools, pre-approved.
+    With approval=(url, token) as well, only the read-only tools are pre-approved;
+    anything else is put to the user via approver.py, which POSTs to url.
     With on_event, the answer streams: on_event({"type": "delta", "text": ...})
     for each chunk of text and {"type": "tool", "name": ...} when a tool starts."""
     cfg = cfg or config()
@@ -279,7 +287,17 @@ def run_claude(prompt: str, system: str, session_id: str | None = None,
                 raise RuntimeError(f"LibreOffice MCP server not found at {server} (set mcp_server in {CONFIG_PATH}).")
             mcp = {"mcpServers": {"libreoffice": {"type": "stdio", "command": server,
                                                   "env": {"LO_MCP_LIVE_PORT": str(cfg["live_port"])}}}}
-            cmd += ["--mcp-config", json.dumps(mcp), "--allowedTools", "mcp__libreoffice"]
+            if approval:
+                mcp["mcpServers"]["claudelo"] = {
+                    "type": "stdio", "command": shutil.which("python3") or "/usr/bin/python3",
+                    "args": [os.path.join(os.path.dirname(os.path.abspath(__file__)), "approver.py")],
+                    "env": {"CLAUDELO_URL": approval[0], "CLAUDELO_TOKEN": approval[1]}}
+                allowed = ",".join("mcp__libreoffice__" + t for t in READ_ONLY_TOOLS)
+                cmd += ["--mcp-config", json.dumps(mcp), "--allowedTools", allowed,
+                        "--disallowedTools", "mcp__claudelo__approve",
+                        "--permission-prompt-tool", "mcp__claudelo__approve"]
+            else:
+                cmd += ["--mcp-config", json.dumps(mcp), "--allowedTools", "mcp__libreoffice"]
         if session_id:
             cmd += ["--resume", session_id]
         if cfg.get("model"):

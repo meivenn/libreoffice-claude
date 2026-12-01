@@ -29,19 +29,28 @@ DEFAULT_THINKING = os.path.join(os.path.dirname(os.path.dirname(HERE)), "icons",
 
 SYSTEM = """You are Claude, chatting with the user in a window next to LibreOffice. A message
 may start with a [LibreOffice ...] block describing their current document and selection;
-use it as context. You can use Markdown (it is rendered).
+use it as context. You can use Markdown (it is rendered)."""
 
-When the user wants text for their document (a rewrite, a paragraph, a list...), reply with
-just that text, without a preamble and without Markdown formatting, so they can click
-Insert or Replace to put it into the document as-is."""
+CHAT_ONLY_SYSTEM = """
+
+In this mode you cannot change the document. If the user wants changes, give them the text
+to use, and mention once that they can let you edit by switching the mode menu (below the
+message box) to "Ask before edits" or "Edit automatically"."""
 
 EDIT_SYSTEM = """
 
-You also have `libreoffice` tools that change the document directly, and the user has
-allowed you to use them. The document is open in the user's LibreOffice window: use the
-live tools (get_active_document, read_active_document, get_selection, insert_text) or, if
-it has a path, the path-based tools with that path. Changes appear immediately. Don't save
+You have `libreoffice` tools that change the document directly. When the user asks you to
+write, rewrite, fix or add something in their document, make the change with the tools
+instead of only replying with the text. The document is open in the user's LibreOffice
+window: use the live tools (get_active_document, read_active_document, get_selection,
+insert_text; insert_text with replace_selection=true replaces their selection) or, if it
+has a path, the path-based tools with that path. Changes appear immediately. Don't save
 unless asked. After making changes, say briefly what you changed."""
+
+ASK_SYSTEM = """ Reading is always allowed; the user is asked to approve each change. If they
+decline, don't try again or work around it: ask what they would like instead."""
+
+MODES = ("ask", "auto", "chat")
 
 KIND_NAMES = {"text": "Writer", "spreadsheet": "Calc", "presentation": "Impress", "drawing": "Draw"}
 
@@ -74,6 +83,16 @@ class ChatState:
         self.procs: list = []
         self.busy = False
         self.lock = threading.Lock()
+        mode = (core.config().get("window") or {}).get("edit_mode", "ask")
+        self.mode = mode if mode in MODES else "ask"
+        self.emit: Callable[[dict], None] | None = None  # the open answer stream
+        self.pending: dict[str, dict] = {}                # permission id -> {event, decision}
+        self.always: set[str] = set()                     # tools allowed for this chat
+
+    def answer_all(self, decision: str):
+        for p in list(self.pending.values()):
+            p["decision"] = decision
+            p["event"].set()
 
     # ---- document access (main thread)
 
@@ -130,9 +149,66 @@ def look() -> dict:
         "greeting": w.get("greeting"),
         "has_logo": True,
         # the bundled thinking icon animates itself, so no extra CSS motion by default
+        "edit_mode_default": w.get("edit_mode", "ask"),
         "thinking_animation": w.get("thinking_animation",
                                     "none" if logo_path(w, thinking=True)[1] else "pulse"),
     }
+
+
+def _clip(text, n: int = 600) -> str:
+    text = str(text if text is not None else "")
+    return text if len(text) <= n else text[:n].rstrip() + "…"
+
+
+def _name(path) -> str:
+    return os.path.basename(str(path or "")) or "the document"
+
+
+def describe_tool(tool: str, a: dict) -> tuple[str, str]:
+    """A plain-language title and preview for a permission card."""
+    if tool == "insert_text":
+        where = ("Replace your selection with" if a.get("replace_selection") else
+                 {"start": "Add at the start of the document", "end": "Add at the end of the document"}
+                 .get(a.get("at"), "Insert at the cursor"))
+        return where, _clip(a.get("text"))
+    if tool == "find_replace":
+        return (f"Replace text in {_name(a.get('path'))}",
+                f"“{_clip(a.get('search'), 200)}”  →  “{_clip(a.get('replace'), 200)}”")
+    if tool == "edit_slide":
+        parts = [f"{k.title()}: {_clip(a.get(k), 300)}" for k in ("title", "body", "notes") if a.get(k) is not None]
+        return f"Edit slide {a.get('slide')} of {_name(a.get('path'))}", "\n".join(parts)
+    if tool == "add_slide":
+        pos = f" at position {a['position']}" if a.get("position") else ""
+        return (f"Add a slide{pos} to {_name(a.get('path'))}",
+                "\n".join(x for x in (_clip(a.get("title"), 200), _clip(a.get("body"), 400)) if x))
+    if tool == "delete_slide":
+        return f"Delete slide {a.get('slide')} of {_name(a.get('path'))}", ""
+    if tool == "move_slide":
+        return f"Move slide {a.get('slide')} to position {a.get('to')} in {_name(a.get('path'))}", ""
+    if tool == "write_cells":
+        rows = a.get("rows") or []
+        preview = "\n".join("\t".join("" if v is None else str(v) for v in r) for r in rows[:8])
+        more = f"\n… {len(rows) - 8} more rows" if len(rows) > 8 else ""
+        sheet = f" ({a['sheet']})" if a.get("sheet") else ""
+        return f"Write cells from {a.get('start_cell')}{sheet} in {_name(a.get('path'))}", _clip(preview + more)
+    if tool == "create_document":
+        return f"Create {a.get('path')}", _clip(a.get("content"))
+    if tool == "convert":
+        return f"Convert {_name(a.get('path'))} to {a.get('format')}", ""
+    if tool == "export_slide_images":
+        return f"Save slide images of {_name(a.get('path'))}", str(a.get("out_dir") or "")
+    if tool == "save_active":
+        return ("Save the document" + (f" as {a['path']}" if a.get("path") else "")), ""
+    if tool == "open_file":
+        return f"Open {a.get('path')}", ""
+    return f"Use {tool}", _clip(json.dumps(a, ensure_ascii=False, indent=1))
+
+
+ALWAYS_LABELS = {
+    "insert_text": "Always allow text changes", "find_replace": "Always allow find & replace",
+    "edit_slide": "Always allow slide edits", "write_cells": "Always allow cell edits",
+    "save_active": "Always allow saving",
+}
 
 
 def make_handler(state: ChatState, token: str, port_box: dict):
@@ -193,7 +269,7 @@ def make_handler(state: ChatState, token: str, port_box: dict):
                     doc = call_main(state.ctx, state.summary)
                 except Exception as e:
                     doc = {"kind": None, "title": "", "line": str(e)}
-                return self._json({"doc": doc, "look": look(), "busy": state.busy,
+                return self._json({"doc": doc, "look": look(), "busy": state.busy, "mode": state.mode,
                                    "has_session": bool(state.session_id)})
             self._send(404, b"not found", "text/plain")
 
@@ -221,7 +297,25 @@ def make_handler(state: ChatState, token: str, port_box: dict):
             try:
                 if path == "/api/send":
                     return self._stream(body)
+                if path == "/api/permission":
+                    return self._permission(body)
+                if path == "/api/permission/answer":
+                    p = state.pending.get(str(body.get("id")))
+                    if not p:
+                        return self._json({"error": "That request has expired."}, 404)
+                    decision = body.get("decision")
+                    if decision == "always":
+                        state.always.add(p["tool"])
+                    p["decision"] = "allow" if decision in ("allow", "always") else "deny"
+                    p["event"].set()
+                    return self._json({"ok": True})
+                if path == "/api/mode":
+                    if body.get("mode") not in MODES:
+                        return self._json({"error": "unknown mode"}, 400)
+                    state.mode = body["mode"]
+                    return self._json({"ok": True, "mode": state.mode})
                 if path == "/api/stop":
+                    state.answer_all("deny")
                     for p in list(state.procs):
                         try:
                             p.kill()
@@ -230,17 +324,8 @@ def make_handler(state: ChatState, token: str, port_box: dict):
                     return self._json({"ok": True})
                 if path == "/api/new":
                     state.session_id = None
+                    state.always.clear()
                     return self._json({"ok": True})
-                if path == "/api/apply":
-                    text = core.md_to_plain(body.get("text", ""))
-                    mode = body.get("mode", "cursor")
-
-                    def do():
-                        c = state.context()
-                        if mode == "replace" and not c.has_selection:
-                            raise RuntimeError("Select something in the document to replace first.")
-                        return core.apply(c, text, mode)
-                    return self._json({"ok": True, "message": call_main(state.ctx, do)})
             except Exception as e:
                 core.log("chat api: " + traceback.format_exc())
                 return self._json({"error": str(e)}, 500)
@@ -254,7 +339,8 @@ def make_handler(state: ChatState, token: str, port_box: dict):
                 return self._json({"error": "Claude is still answering."}, 409)
             try:
                 opts = body.get("options") or {}
-                edit = bool(opts.get("edit"))
+                mode = opts.get("mode") if opts.get("mode") in MODES else state.mode
+                edit = mode in ("ask", "auto")
                 cfg = core.config()
 
                 def gather():
@@ -284,15 +370,43 @@ def make_handler(state: ChatState, token: str, port_box: dict):
                             pass
 
                 state.busy = True
-                ans = core.run_claude(prompt, SYSTEM + (EDIT_SYSTEM if edit else ""), state.session_id,
-                                      allow_edit=edit, cfg=cfg, procs=state.procs, on_event=emit)
+                state.emit = emit
+                system = SYSTEM + (EDIT_SYSTEM + (ASK_SYSTEM if mode == "ask" else "") if edit else CHAT_ONLY_SYSTEM)
+                approval = (f"http://127.0.0.1:{port_box['port']}/api/permission", token) if mode == "ask" else None
+                ans = core.run_claude(prompt, system, state.session_id, allow_edit=edit, cfg=cfg,
+                                      procs=state.procs, on_event=emit, approval=approval)
                 if ans.session_id:
                     state.session_id = ans.session_id
                 emit({"type": "error", "message": ans.error} if ans.error
                      else {"type": "done", "text": ans.text})
             finally:
+                state.emit = None
+                state.answer_all("deny")
                 state.busy = False
                 state.lock.release()
+
+        def _permission(self, body: dict):
+            """From approver.py: may Claude run this tool? Asks the user in the window."""
+            name = str(body.get("tool_name") or "")
+            short = name.rsplit("__", 1)[-1]
+            args = body.get("input") if isinstance(body.get("input"), dict) else {}
+            deny = {"behavior": "deny", "message": "The user did not allow this change."}
+            if state.mode == "auto" or short in state.always:
+                return self._json({"behavior": "allow"})
+            emit = state.emit
+            if emit is None or state.mode != "ask":
+                return self._json(deny)
+            pid = secrets.token_hex(6)
+            p = state.pending[pid] = {"event": threading.Event(), "decision": "deny", "tool": short}
+            title, detail = describe_tool(short, args)
+            emit({"type": "permission", "id": pid, "tool": short, "title": title, "detail": detail,
+                  "always_label": ALWAYS_LABELS.get(short, "Always allow this")})
+            try:
+                p["event"].wait(float(core.config().get("timeout", 600)))
+            finally:
+                state.pending.pop(pid, None)
+            emit({"type": "permission_done", "id": pid, "decision": p["decision"]})
+            return self._json({"behavior": "allow"} if p["decision"] == "allow" else deny)
 
     return Handler
 

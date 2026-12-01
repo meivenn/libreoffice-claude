@@ -35,8 +35,15 @@
       <div class="pills">
         <button type="button" class="pill on" data-opt="selection" title="Send what you've selected">Selection</button>
         <button type="button" class="pill" data-opt="document" title="Send the whole document's text">Whole doc</button>
-        <button type="button" class="pill" data-opt="edit" title="Let Claude change the document directly">Can edit</button>
       </div>
+      <div class="mode-wrap">
+        <button type="button" class="mode-btn" id="mode-btn" aria-haspopup="menu" aria-expanded="false" title="What Claude may do with your document (Shift+Tab)">
+          <span class="mode-icon" id="mode-icon"></span><span id="mode-label">Ask before edits</span>
+          <svg class="chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="mode-menu" id="mode-menu" role="menu" hidden></div>
+      </div>
+      <span class="spacer"></span>
       <button type="submit" class="send" id="send" title="Send (Enter)" aria-label="Send">
         <svg class="i-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
         <svg class="i-stop" viewBox="0 0 24 24" width="14" height="14"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor"/></svg>

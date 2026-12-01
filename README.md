@@ -55,11 +55,24 @@ LibreOffice stays usable while you wait.
 ### Chat window (Ctrl+Alt+Space or Claude ▸ Open Claude Chat Window)
 
 A separate window with a full chat interface: answers stream in as they're
-written, Markdown is rendered, and each answer has **Copy**, **Insert** and
-**Replace selection** buttons. It works on whichever document you used last;
-the header shows which one and what's selected. **Enter** sends,
-**Shift+Enter** adds a new line. The Selection / Whole doc / Can edit toggles
-work like the panel's.
+written, Markdown is rendered, and each answer has a **Copy** button. It works
+on whichever document you used last; the header shows which one and what's
+selected. **Enter** sends, **Shift+Enter** adds a new line. The Selection /
+Whole doc toggles choose what Claude gets to see with your message.
+
+Claude makes changes in the document itself. The mode menu under the message
+box (or **Shift+Tab**) sets what it may do:
+
+- **Ask before edits** (default): Claude can read the document freely, but
+  every change shows up as a card with what it wants to do (for example the new
+  text) and **Allow**, **Always allow …** (for the rest of this chat) and
+  **Deny**. Denied changes don't happen, and Claude asks what you want instead.
+- **Edit automatically**: Claude changes the document without asking. Each
+  change can still be undone with Ctrl+Z.
+- **Chat only**: Claude can't change anything; it only answers in the window.
+
+Set the starting mode with `"edit_mode": "ask" | "auto" | "chat"` in the
+`"window"` settings below.
 
 It's a small GTK window around WebKitGTK (`webkit2gtk-4.1` and
 `python-gobject`). Without those it opens in Chrome or Chromium app mode, or
@@ -105,6 +118,7 @@ machine, so you can use your own logo and colours:
 {
   "window": {
     "name": "Claude",
+    "edit_mode": "ask",
     "logo": "~/Pictures/my-logo.svg",
     "logo_thinking": "~/Pictures/my-logo-animated.gif",
     "thinking_animation": "pulse",

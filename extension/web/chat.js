@@ -4,18 +4,28 @@
 const token = new URLSearchParams(location.search).get("t") || "";
 const $ = (id) => document.getElementById(id);
 const thread = $("thread"), scroller = $("scroll"), input = $("input"), sendBtn = $("send");
-const opts = { selection: true, document: false, edit: false };
-let busy = false, docKind = null, stateTimer = null;
+const opts = { selection: true, document: false };
+let busy = false, docKind = null, stateTimer = null, mode = "ask", modeKnown = false;
+
+const MODES = {
+  ask: { label: "Ask before edits", desc: "Claude asks you before it changes your document.",
+         icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.4 7 10 4-1.6 7-5.5 7-10V6Z"/><path d="m9 12 2 2 4-4"/></svg>' },
+  auto: { label: "Edit automatically", desc: "Claude changes your document without asking.",
+          icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></svg>' },
+  chat: { label: "Chat only", desc: "Claude answers here but can't change your document.",
+          icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>' },
+};
+const MODE_ORDER = ["ask", "auto", "chat"];
 
 const SUGGESTIONS = {
   text: [
-    ["Improve the selected text", "Improve the writing of my selection. Reply with only the new text.", false],
-    ["Fix spelling and grammar", "Fix the spelling and grammar of my selection. Reply with only the corrected text.", false],
+    ["Improve the selected text", "Improve the writing of my selection.", false],
+    ["Fix spelling and grammar", "Fix the spelling and grammar of my selection.", false],
     ["Summarize this document", "Summarize this document in a few bullet points.", true],
     ["Suggest a better title", "Suggest three better titles for this document.", true],
   ],
   presentation: [
-    ["Tighten this slide's wording", "Rewrite the selected text to be shorter and punchier. Reply with only the new text.", false],
+    ["Tighten this slide's wording", "Rewrite the selected text to be shorter and punchier.", false],
     ["Write speaker notes for this slide", "Write short speaker notes for the current slide.", true],
     ["Summarize the deck", "Summarize this presentation in a few bullet points.", true],
     ["What slide should come next?", "Suggest a title and bullet points for a slide that should come next.", true],
@@ -67,6 +77,7 @@ async function refreshState() {
   try {
     const s = await api("/api/state");
     applyLook(s.look);
+    if (!modeKnown && s.mode) { modeKnown = true; showMode(s.mode); }
     const d = s.doc;
     $("doc").textContent = d.title ? `${d.title} · ${d.line}` : d.line;
     if (d.kind && d.kind !== docKind) { docKind = d.kind; renderSuggestions(); }
@@ -140,8 +151,6 @@ function markdown(src) {
 
 const ICONS = {
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
-  insert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-  replace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg>',
 };
 
 function scrollDown() { scroller.scrollTop = scroller.scrollHeight; }
@@ -164,36 +173,159 @@ function addAssistant() {
   el.className = "msg assistant last";
   el.innerHTML = '<img class="logo" src="/logo?state=thinking" alt=""><div class="body"><div class="status"><span class="label">Thinking…</span></div><div class="md"></div></div>';
   thread.appendChild(el); scrollDown();
-  const md = el.querySelector(".md"), status = el.querySelector(".status"), avatar = el.querySelector(".logo");
+  const body = el.querySelector(".body"), status = el.querySelector(".status"), avatar = el.querySelector(".logo");
+  let md = el.querySelector(".md");
   avatar.classList.add(thinkingClass());
   const settle = () => { avatar.className = "logo"; avatar.src = "/logo"; };
-  let text = "";
+  let text = "", all = "", segments = 1;
+  const cards = {};
+  // text after a permission card goes into a new block below it
+  const newSegment = () => {
+    md.classList.remove("caret");
+    md = document.createElement("div"); md.className = "md"; body.appendChild(md);
+    text = ""; segments++;
+  };
+  const showStatus = (label) => {
+    status.style.display = ""; status.querySelector(".label").textContent = label;
+    body.appendChild(status); scrollDown();
+  };
   return {
-    tool(name) { status.style.display = ""; status.querySelector(".label").textContent = `Working on the document (${name})…`; },
-    block() { if (text) text += "\n\n"; },
+    tool(name) { showStatus(TOOL_LABELS[name] || "Working on the document…"); },
+    block() { if (text) { text += "\n\n"; all += "\n\n"; } },
     delta(t) {
-      status.style.display = "none"; text += t;
+      status.style.display = "none"; text += t; all += t;
       md.innerHTML = markdown(text); md.classList.add("caret"); scrollDown();
+    },
+    permission(ev) {
+      status.style.display = "none";
+      const card = permissionCard(ev);
+      cards[ev.id] = card;
+      body.insertBefore(card, md.nextSibling);
+      newSegment(); scrollDown();
+      card.querySelector(".pbtn.primary").focus({ preventScroll: true });
+    },
+    permissionDone(ev) {
+      const card = cards[ev.id];
+      if (card) settleCard(card, ev.decision);
+      showStatus(ev.decision === "allow" ? "Working on the document…" : "Thinking…");
     },
     done(final) {
       settle(); status.remove(); md.classList.remove("caret");
-      text = final || text; md.innerHTML = markdown(text);
+      if (segments === 1 && final) { text = all = final; md.innerHTML = markdown(text); }
+      Object.values(cards).forEach((c) => settleCard(c, "deny"));
       const acts = document.createElement("div"); acts.className = "actions";
-      for (const [key, label, fn] of [["copy", "Copy", () => copy(text)],
-                                      ["insert", "Insert", () => apply(text, "cursor")],
-                                      ["replace", "Replace selection", () => apply(text, "replace")]]) {
-        const b = document.createElement("button"); b.className = "act"; b.innerHTML = ICONS[key] + `<span>${label}</span>`;
-        b.onclick = fn; acts.appendChild(b);
-      }
-      el.querySelector(".body").appendChild(acts); scrollDown();
+      const b = document.createElement("button"); b.className = "act"; b.innerHTML = ICONS.copy + "<span>Copy</span>";
+      b.onclick = () => copy(all); acts.appendChild(b);
+      body.appendChild(acts); scrollDown();
     },
     error(msg) {
       settle(); status.remove(); md.classList.remove("caret");
+      Object.values(cards).forEach((c) => settleCard(c, "deny"));
       const e = document.createElement("div"); e.className = "error"; e.textContent = msg;
-      el.querySelector(".body").appendChild(e); scrollDown();
+      body.appendChild(e); scrollDown();
     },
   };
 }
+
+const TOOL_LABELS = {
+  read_document: "Reading the document…", read_active_document: "Reading the document…",
+  get_active_document: "Looking at the document…", get_selection: "Looking at your selection…",
+  list_slides: "Reading the slides…", read_sheet: "Reading the sheet…",
+  insert_text: "Editing the document…", find_replace: "Editing the document…", edit_slide: "Editing the slide…",
+  add_slide: "Adding a slide…", delete_slide: "Deleting a slide…", move_slide: "Moving a slide…",
+  write_cells: "Writing cells…", save_active: "Saving…",
+};
+
+// ---------- permission cards
+
+function permissionCard(ev) {
+  const card = document.createElement("div");
+  card.className = "perm"; card.dataset.id = ev.id;
+  card.innerHTML = '<div class="perm-head"><span class="perm-icon"></span><span class="perm-title"></span></div>' +
+    '<pre class="perm-detail"></pre><div class="perm-btns">' +
+    '<button type="button" class="pbtn primary" data-d="allow">Allow</button>' +
+    '<button type="button" class="pbtn" data-d="always"></button>' +
+    '<button type="button" class="pbtn" data-d="deny">Deny</button></div>';
+  card.querySelector(".perm-icon").innerHTML = MODES.ask.icon;
+  card.querySelector(".perm-title").textContent = ev.title;
+  const detail = card.querySelector(".perm-detail");
+  if (ev.detail) detail.textContent = ev.detail; else detail.remove();
+  card.querySelector('[data-d="always"]').textContent = ev.always_label || "Always allow this";
+  card.querySelectorAll(".pbtn").forEach((b) => b.addEventListener("click", async () => {
+    card.querySelectorAll(".pbtn").forEach((x) => (x.disabled = true));
+    try { await api("/api/permission/answer", { id: ev.id, decision: b.dataset.d }); }
+    catch (e) { toast(e.message, true); settleCard(card, "deny"); }
+  }));
+  card.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); card.querySelector('[data-d="deny"]').click(); }
+  });
+  return card;
+}
+
+function settleCard(card, decision) {
+  if (card.classList.contains("settled")) return;
+  card.classList.add("settled", decision === "allow" ? "allowed" : "denied");
+  const btns = card.querySelector(".perm-btns");
+  const note = document.createElement("div"); note.className = "perm-result";
+  note.textContent = decision === "allow" ? "Allowed" : "Not allowed";
+  btns.replaceWith(note);
+  if (document.activeElement === document.body) input.focus();
+}
+
+// ---------- mode menu
+
+function showMode(m) {
+  if (!MODES[m]) return;
+  mode = m;
+  $("mode-label").textContent = MODES[m].label;
+  $("mode-icon").innerHTML = MODES[m].icon;
+  $("mode-btn").dataset.mode = m;
+  renderModeMenu();
+}
+async function setMode(m) {
+  const before = mode;
+  showMode(m);
+  try { await api("/api/mode", { mode: m }); }
+  catch (e) { showMode(before); toast(e.message, true); }
+}
+function renderModeMenu() {
+  const menu = $("mode-menu");
+  menu.textContent = "";
+  for (const key of MODE_ORDER) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "mode-item" + (key === mode ? " on" : ""); b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", key === mode);
+    b.innerHTML = `<span class="mode-icon">${MODES[key].icon}</span><span class="mode-text"><span class="mode-name"></span><span class="mode-desc"></span></span>` +
+      '<svg class="check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>';
+    b.querySelector(".mode-name").textContent = MODES[key].label;
+    b.querySelector(".mode-desc").textContent = MODES[key].desc;
+    b.onclick = () => { setMode(key); toggleMenu(false); input.focus(); };
+    menu.appendChild(b);
+  }
+  const hint = document.createElement("div"); hint.className = "mode-hint"; hint.textContent = "Shift+Tab to switch";
+  menu.appendChild(hint);
+}
+function toggleMenu(open) {
+  const menu = $("mode-menu"), btn = $("mode-btn");
+  open = open ?? menu.hidden;
+  menu.hidden = !open; btn.setAttribute("aria-expanded", open);
+  if (open) (menu.querySelector(".mode-item.on") || menu.querySelector(".mode-item")).focus();
+}
+$("mode-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu(); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".mode-wrap")) toggleMenu(false); });
+$("mode-menu").addEventListener("keydown", (e) => {
+  const items = [...$("mode-menu").querySelectorAll(".mode-item")], i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { e.preventDefault(); toggleMenu(false); $("mode-btn").focus(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && e.shiftKey && !e.target.closest(".perm, .mode-menu")) {
+    e.preventDefault(); setMode(MODE_ORDER[(MODE_ORDER.indexOf(mode) + 1) % MODE_ORDER.length]);
+    toast(MODES[mode].label);
+  }
+});
 
 // ---------- actions
 
@@ -205,10 +337,6 @@ async function copy(text) {
   try { await navigator.clipboard.writeText(text); }
   catch { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
   toast("Copied");
-}
-async function apply(text, mode) {
-  try { const r = await api("/api/apply", { text, mode }); toast(r.message || "Done"); }
-  catch (e) { toast(e.message, true); }
 }
 
 function setBusy(on) {
@@ -227,7 +355,7 @@ async function send(message, { shown, document: whole } = {}) {
     const r = await fetch("/api/send", {
       method: "POST",
       headers: { "X-Token": token, "Content-Type": "application/json" },
-      body: JSON.stringify({ message, options: { selection: opts.selection, document: whole ?? opts.document, edit: opts.edit } }),
+      body: JSON.stringify({ message, options: { selection: opts.selection, document: whole ?? opts.document, mode } }),
     });
     if (!r.ok || !r.body) {
       const d = await r.json().catch(() => ({})); throw new Error(d.error || `HTTP ${r.status}`);
@@ -246,6 +374,8 @@ async function send(message, { shown, document: whole } = {}) {
         if (ev.type === "delta") view.delta(ev.text);
         else if (ev.type === "block") view.block();
         else if (ev.type === "tool") view.tool(ev.name);
+        else if (ev.type === "permission") view.permission(ev);
+        else if (ev.type === "permission_done") view.permissionDone(ev);
         else if (ev.type === "done") { view.done(ev.text); finished = true; }
         else if (ev.type === "error") { view.error(ev.message); finished = true; }
       }
@@ -280,6 +410,7 @@ $("new").addEventListener("click", async () => {
   $("empty").style.display = ""; input.placeholder = "How can I help you today?"; input.focus();
 });
 
+showMode(mode);
 refreshState().then(() => { if (!docKind) renderSuggestions(); });
 stateTimer = setInterval(() => { if (!document.hidden && !busy) refreshState(); }, 2000);
 updateSend();

@@ -129,6 +129,69 @@ textarea::placeholder { color: var(--muted); }
   color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
+.spacer { flex: 1; }
+
+/* mode menu (what Claude may do with the document) */
+.mode-wrap { position: relative; flex: none; }
+.mode-btn {
+  display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent;
+  color: var(--muted); font-size: 12px; padding: 4px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+}
+.mode-btn:hover, .mode-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+.mode-btn[data-mode="auto"] { color: var(--accent); }
+.mode-icon { display: inline-grid; place-items: center; width: 15px; height: 15px; flex: none; }
+.mode-icon svg { width: 15px; height: 15px; }
+.mode-btn .chev { opacity: 0.7; }
+.mode-menu {
+  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 10; width: 270px; max-width: 80vw;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 5px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+.mode-menu[hidden] { display: none; }
+.mode-item {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; border: 0;
+  background: transparent; color: var(--text); padding: 8px 9px; border-radius: 8px; cursor: pointer;
+}
+.mode-item:hover, .mode-item:focus-visible { background: var(--surface-2); outline: none; }
+.mode-item .mode-icon { margin-top: 2px; color: var(--muted); }
+.mode-item.on .mode-icon { color: var(--accent); }
+.mode-text { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.mode-name { font-size: 13.5px; font-weight: 500; }
+.mode-desc { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.mode-item .check { color: var(--accent); visibility: hidden; margin-top: 2px; flex: none; }
+.mode-item.on .check { visibility: visible; }
+.mode-hint { font-size: 11px; color: var(--muted); padding: 5px 9px 3px; border-top: 1px solid var(--border); margin-top: 4px; }
+
+/* permission request inside an answer */
+.perm {
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 12px;
+  background: var(--surface); padding: 10px 12px; margin: 8px 0 10px; font-family: var(--font);
+}
+.perm-head { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; }
+.perm-icon { color: var(--accent); display: inline-grid; width: 16px; height: 16px; flex: none; }
+.perm-icon svg { width: 16px; height: 16px; }
+.perm-detail {
+  margin: 8px 0 0; padding: 8px 10px; background: var(--code-bg); border-radius: 8px;
+  font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-wrap: break-word; max-height: 220px; overflow: auto;
+}
+.perm-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pbtn {
+  border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 8px;
+  padding: 5px 12px; font-size: 13px; cursor: pointer;
+}
+.pbtn:hover { background: var(--surface-2); }
+.pbtn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.pbtn.primary:hover { filter: brightness(1.06); }
+.pbtn:disabled { opacity: 0.5; cursor: default; }
+.pbtn:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
+.perm.settled { padding: 7px 12px; border-color: var(--border); background: transparent; }
+.perm.settled .perm-detail { display: none; }
+.perm.settled .perm-head { font-weight: 400; color: var(--muted); }
+.perm.settled .perm-icon { color: var(--muted); }
+.perm-result { font-size: 12px; margin-top: 2px; color: var(--muted); }
+.perm.allowed .perm-result::before { content: "✓ "; color: var(--accent); }
+.perm.denied .perm-result::before { content: "✕ "; }
+
 .send {
   flex: none; width: 34px; height: 34px; border-radius: 10px; border: 0; cursor: pointer;
   background: var(--accent); color: var(--accent-text); display: grid; place-items: center;
