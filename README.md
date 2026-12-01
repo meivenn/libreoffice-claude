@@ -1,0 +1,138 @@
+# Claude + LibreOffice
+
+Two ways to use Claude with LibreOffice on Linux:
+
+1. **An extension inside LibreOffice.** Adds a *Claude* menu, an **Ask Claude**
+   command (Ctrl+Alt+J) and a **Claude chat panel** in the sidebar
+   (Ctrl+Shift+Alt+J). It uses your existing Claude Code login (`claude`), so
+   you don't need an API key.
+2. **An MCP server.** Gives Claude (Claude Code, Claude Desktop, any MCP client)
+   tools to read, create, edit, convert and render LibreOffice and Office files,
+   and to work with the document you have open.
+
+Each works without the other. Together, the chat panel's **"Let Claude edit the
+document"** option lets Claude change the open document directly.
+
+> Unofficial community project. Not affiliated with or endorsed by Anthropic or
+> The Document Foundation.
+
+## Requirements
+
+- Linux with LibreOffice 7.x or newer (tested with 26.8), including its Python
+  scripting support (`uno` importable from the system Python)
+- [Claude Code](https://claude.com/claude-code), installed and logged in (`claude`)
+- [`uv`](https://docs.astral.sh/uv/), only for the MCP server
+- `zip`, only to build the extension
+
+## 1. The extension
+
+```sh
+./build-extension.sh
+unopkg add --force dist/claude-libreoffice.oxt     # then restart LibreOffice
+```
+
+### Ask Claude (Ctrl+Alt+J or Claude ▸ Ask Claude…)
+
+Select some text (or cells, or a text box on a slide), press **Ctrl+Alt+J**, and
+type or pick an instruction such as *Fix spelling and grammar*, *Make it
+shorter* or *Translate to English*. Then choose what happens to the answer:
+
+- **Replace the selection**
+- **Insert after the selection**
+- **Just show me the answer** (with Insert, Replace and Copy buttons)
+
+With nothing selected, it can write at the cursor (Writer) or into the selected
+cell (Calc). Each change is a single Undo step. Answers take a few seconds;
+LibreOffice stays usable while you wait.
+
+### Chat panel (Ctrl+Shift+Alt+J or the speech-bubble tab in the sidebar)
+
+A conversation that remembers what you said earlier (per document window).
+Checkboxes control what Claude sees and can do:
+
+- **Send my selection**: on by default
+- **Send the whole document**: the full text, for questions about all of it
+- **Let Claude edit the document**: Claude gets the MCP server's tools and can
+  change the open document itself ("add a slide about Q3", "make all headings
+  shorter"). LibreOffice opens its local control port automatically for this.
+  Needs the MCP server below.
+
+**Insert** and **Replace** put Claude's last answer at your cursor or over your
+selection. **Ctrl+Enter** sends. While Claude is working, the Send button
+becomes **Stop**.
+
+### Settings
+
+Optional: `~/.config/claude-libreoffice/config.json`
+
+```json
+{
+  "claude": "/path/to/claude",
+  "model": "claude-sonnet-5-5",
+  "mcp_server": "~/libreoffice-mcp/run.sh",
+  "live_port": 2002,
+  "timeout": 600,
+  "max_doc_chars": 80000
+}
+```
+
+All keys are optional. `model` picks a faster or cheaper model; the default is
+Claude Code's default. Set `mcp_server` if you cloned this repo somewhere other
+than `~/libreoffice-mcp`. Errors are logged to `~/.cache/claude-libreoffice/log.txt`.
+
+### Privacy
+
+The extension sends text to Claude only when you click Send or Ask Claude: your
+instruction, plus your selection and/or the whole document if those options are
+on. It runs `claude -p` with no built-in tools (no shell, no file access). With
+"Let Claude edit the document" on, Claude also gets the LibreOffice MCP tools.
+
+## 2. The MCP server
+
+```sh
+claude mcp add --scope user libreoffice -- ~/libreoffice-mcp/run.sh
+```
+
+(Use the path where you cloned the repo.) `run.sh` creates `.venv` on first
+start, with system site-packages so it can import `uno`. Start a new Claude
+session afterwards.
+
+| Group | Tools |
+|---|---|
+| Any document | `read_document`, `convert`, `create_document`, `find_replace` |
+| Slides | `list_slides`, `edit_slide`, `add_slide`, `delete_slide`, `move_slide`, `export_slide_images` |
+| Spreadsheets | `read_sheet`, `write_cells` |
+| Open window | `get_active_document`, `read_active_document`, `get_selection`, `insert_text`, `save_active`, `open_file` |
+
+File tools run in a hidden headless LibreOffice with its own profile in
+`~/.cache/libreoffice-mcp`, so they work whether or not LibreOffice is open. If
+the file is open in your LibreOffice window, they edit that open copy instead:
+you see the change, and it's left unsaved for you to save. A file open in a
+LibreOffice that isn't reachable is opened read-only, and edits are refused.
+
+### Open-window tools
+
+These need LibreOffice listening on 127.0.0.1:2002. Run:
+
+```sh
+./lo-live            # also works while LibreOffice is already open
+```
+
+The chat panel's edit mode does this for you. While the port is open, any
+program running as your user can control LibreOffice through it; it isn't
+reachable from other machines.
+
+Env vars: `LO_MCP_LIVE_PORT` (2002), `LO_MCP_WORKER_PORT` (2003), `LO_MCP_CACHE`.
+
+## Tests
+
+```sh
+.venv/bin/python tests/smoke.py /tmp/lo-mcp-test        # MCP server tools
+.venv/bin/python tests/ext_test.py /tmp/lo-ext-profile  # extension (add --no-claude to skip live Claude calls)
+```
+
+Both start their own LibreOffice with a throwaway profile.
+
+## License
+
+MIT

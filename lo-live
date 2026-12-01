@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start LibreOffice with a local-only control port (127.0.0.1:2002) so the
+# MCP server can work with the documents you have open. If LibreOffice is
+# already running, this just tells the running copy to open the port.
+exec soffice --accept="socket,host=127.0.0.1,port=${LO_MCP_LIVE_PORT:-2002};urp;StarOffice.ComponentContext" "$@"
