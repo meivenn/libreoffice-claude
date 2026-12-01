@@ -87,7 +87,26 @@ try:
     check("custom look from config", st["look"]["name"] == "My Assistant" and st["look"]["colors"] == {"accent": "#123456"}
           and st["look"]["theme"] == "light" and st["look"]["font"] == "Inter", st["look"])
     with open(logo, "rb") as f:
-        check("custom logo served", req(srv, "/logo", token=False, raw=True)[1] == f.read())
+        mine = f.read()
+    check("custom logo served", req(srv, "/logo", token=False, raw=True)[1] == mine)
+    check("thinking logo falls back to logo", req(srv, "/logo?state=thinking", token=False, raw=True)[1] == mine)
+    # an animated "thinking" logo (a plain test GIF) and an animation style
+    from PIL import Image, ImageDraw
+    gif = os.path.join(tmp, "thinking.gif")
+    frames = []
+    for i in range(8):
+        im = Image.new("RGB", (64, 64), "white")
+        ImageDraw.Draw(im).pieslice((8, 8, 56, 56), i * 45, i * 45 + 90, fill="#888")
+        frames.append(im)
+    frames[0].save(gif, save_all=True, append_images=frames[1:], duration=90, loop=0)
+    with open(cfgfile, "w") as f:
+        json.dump({"window": {"logo": logo, "logo_thinking": gif, "thinking_animation": "spin"}}, f)
+    with open(gif, "rb") as f:
+        anim = f.read()
+    code, raw = req(srv, "/logo?state=thinking", token=False, raw=True)
+    check("thinking logo served", raw == anim)
+    check("normal logo unchanged", req(srv, "/logo", token=False, raw=True)[1] == mine)
+    check("thinking animation in look", req(srv, "/api/state")[1]["look"]["thinking_animation"] == "spin")
     core.CONFIG_PATH = real_cfg
     if serve:
         print("CHAT_URL", srv.url, flush=True)

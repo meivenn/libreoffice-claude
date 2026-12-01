@@ -85,8 +85,13 @@ main { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 1em 0; }
 
 .status { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; min-height: 22px; }
-.spark { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 0%, 100% { transform: scale(0.6); opacity: 0.5; } 50% { transform: scale(1); opacity: 1; } }
+/* the assistant's logo while Claude is thinking/writing (see "thinking_animation") */
+.logo.thinking { filter: saturate(1.15); }
+.logo.anim-pulse { animation: pulse 1.4s ease-in-out infinite; }
+.logo.anim-spin { animation: spin 2.4s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite; }
+@keyframes pulse { 0%, 100% { transform: scale(0.8); opacity: 0.55; } 50% { transform: scale(1.06); opacity: 1; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .logo.anim-pulse, .logo.anim-spin { animation: none; } }
 .caret::after { content: "▍"; color: var(--accent); animation: blink 1s steps(2) infinite; margin-left: 1px; }
 @keyframes blink { 50% { opacity: 0; } }
 

@@ -45,7 +45,8 @@ async function api(path, body) {
 
 // ---------- look & document state
 
-let lookApplied = false;
+let lookApplied = false, thinkingAnim = "pulse";
+function thinkingClass() { return thinkingAnim === "none" ? "thinking" : `thinking anim-${thinkingAnim}`; }
 function applyLook(look) {
   if (lookApplied) return;
   lookApplied = true;
@@ -59,6 +60,7 @@ function applyLook(look) {
   $("name").textContent = look.name || "Claude";
   document.title = look.name || "Claude";
   if (look.greeting) $("greeting").dataset.custom = look.greeting;
+  if (["spin", "pulse", "none"].includes(look.thinking_animation)) thinkingAnim = look.thinking_animation;
 }
 
 async function refreshState() {
@@ -160,9 +162,11 @@ function addAssistant() {
   document.querySelectorAll(".msg.assistant.last").forEach((e) => e.classList.remove("last"));
   const el = document.createElement("div");
   el.className = "msg assistant last";
-  el.innerHTML = '<img class="logo" src="/logo" alt=""><div class="body"><div class="status"><span class="spark"></span><span class="label">Thinking…</span></div><div class="md"></div></div>';
+  el.innerHTML = '<img class="logo" src="/logo?state=thinking" alt=""><div class="body"><div class="status"><span class="label">Thinking…</span></div><div class="md"></div></div>';
   thread.appendChild(el); scrollDown();
-  const md = el.querySelector(".md"), status = el.querySelector(".status");
+  const md = el.querySelector(".md"), status = el.querySelector(".status"), avatar = el.querySelector(".logo");
+  avatar.classList.add(thinkingClass());
+  const settle = () => { avatar.className = "logo"; avatar.src = "/logo"; };
   let text = "";
   return {
     tool(name) { status.style.display = ""; status.querySelector(".label").textContent = `Working on the document (${name})…`; },
@@ -172,7 +176,7 @@ function addAssistant() {
       md.innerHTML = markdown(text); md.classList.add("caret"); scrollDown();
     },
     done(final) {
-      status.remove(); md.classList.remove("caret");
+      settle(); status.remove(); md.classList.remove("caret");
       text = final || text; md.innerHTML = markdown(text);
       const acts = document.createElement("div"); acts.className = "actions";
       for (const [key, label, fn] of [["copy", "Copy", () => copy(text)],
@@ -184,7 +188,7 @@ function addAssistant() {
       el.querySelector(".body").appendChild(acts); scrollDown();
     },
     error(msg) {
-      status.remove(); md.classList.remove("caret");
+      settle(); status.remove(); md.classList.remove("caret");
       const e = document.createElement("div"); e.className = "error"; e.textContent = msg;
       el.querySelector(".body").appendChild(e); scrollDown();
     },

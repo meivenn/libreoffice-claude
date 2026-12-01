@@ -106,6 +106,8 @@ machine, so you can use your own logo and colours:
   "window": {
     "name": "Claude",
     "logo": "~/Pictures/my-logo.svg",
+    "logo_thinking": "~/Pictures/my-logo-animated.gif",
+    "thinking_animation": "pulse",
     "theme": "auto",
     "font": "Inter, sans-serif",
     "response_font": "Georgia, serif",
@@ -118,7 +120,11 @@ machine, so you can use your own logo and colours:
 
 Colour names: `bg`, `surface`, `surface-2`, `border`, `text`, `muted`,
 `accent`, `accent-text`, `user-bubble`, `code-bg`. `theme` is `auto`, `light`
-or `dark`. Reopen the window to apply changes.
+or `dark`. While Claude is thinking or writing, the reply's avatar shows
+`logo_thinking` (any image, including an animated GIF, WebP, APNG or SVG; it
+falls back to `logo`) with `thinking_animation` applied: `pulse` (default),
+`spin` or `none`. Use `none` if your thinking logo is already animated.
+Reopen the window to apply changes.
 
 All keys are optional. `model` picks a faster or cheaper model; the default is
 Claude Code's default. `mcp_server` defaults to `run.sh` in the folder you built

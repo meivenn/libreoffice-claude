@@ -113,6 +113,7 @@ def look() -> dict:
         "response_font": w.get("response_font"),
         "greeting": w.get("greeting"),
         "has_logo": True,
+        "thinking_animation": w.get("thinking_animation", "pulse"),
     }
 
 
@@ -163,8 +164,14 @@ def make_handler(state: ChatState, token: str, port_box: dict):
                 name = os.path.basename(path)
                 return self._file(os.path.join(WEB_DIR, name))
             if path == "/logo":
-                logo = os.path.expanduser((core.config().get("window") or {}).get("logo") or "")
-                return self._file(logo if logo and os.path.isfile(logo) else DEFAULT_LOGO)
+                # ?state=thinking -> the "logo_thinking" image if set (e.g. an animated one)
+                w = core.config().get("window") or {}
+                thinking = parse_qs(urlparse(self.path).query).get("state", [""])[0] == "thinking"
+                for key in (("logo_thinking", "logo") if thinking else ("logo",)):
+                    p = os.path.expanduser(w.get(key) or "")
+                    if p and os.path.isfile(p):
+                        return self._file(p)
+                return self._file(DEFAULT_LOGO)
             if path == "/api/state":
                 if not self._token_ok():
                     return self._send(403, b"forbidden", "text/plain")
