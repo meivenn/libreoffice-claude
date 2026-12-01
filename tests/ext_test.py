@@ -131,6 +131,62 @@ try:
     core.apply(c, "New title", "replace")
     check("impress replace", title.getString() == "New title")
     check("describe", "Impress presentation" in core.describe(c, True, True, 1000))
+
+    # --- Sidebar panel, built on a plain window so its state can be inspected
+    from claudelo import panel as P
+    tk = smgr.createInstanceWithContext("com.sun.star.awt.Toolkit", ctx)
+    wd = uno.createUnoStruct("com.sun.star.awt.WindowDescriptor")
+    wd.Type = uno.Enum("com.sun.star.awt.WindowClass", "TOP"); wd.WindowServiceName = "window"
+    wd.Bounds = uno.createUnoStruct("com.sun.star.awt.Rectangle", 0, 0, 340, 760)
+    win = tk.createWindow(wd)
+    frame = doc.getCurrentController().getFrame()
+    pn = P.Panel(ctx, frame, win)
+    pn.layout(340, 760)
+    check("chips default: selection on, others off",
+          [pn.chips[k].on for k in ("sel", "doc", "edit")] == [True, False, False])
+    check("start screen shown", pn.welcome.isVisible() and not pn.chat.isVisible())
+    check("impress suggestions", pn.suggest[0].ctrl.getModel().Label.strip() == P.SUGGESTIONS["presentation"][0][0])
+    check("context line", pn.context.getModel().Label.startswith("Impress · Slide 1"), pn.context.getModel().Label)
+
+    def rects(p):
+        out = []
+        for c in p.cont.getControls():
+            if c.isVisible():
+                m = c.getModel(); name = m.getServiceName().rsplit(".", 1)[-1] + ":" + str(getattr(m, "Label", "") if hasattr(m, "Label") else "")
+                r = c.getPosSize(); out.append((name, r.X, r.Y, r.X + r.Width, r.Y + r.Height))
+        return out
+    def overlaps(p):
+        rs = rects(p); bad = []
+        for i, a in enumerate(rs):
+            for b in rs[i + 1:]:
+                if a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]:
+                    bad.append((a[0], b[0]))
+        return bad
+    for w_, h_ in ((240, 420), (340, 760), (600, 1000)):
+        pn.layout(w_, h_)
+        check(f"no overlapping controls at {w_}x{h_}", not overlaps(pn), overlaps(pn))
+    pn.toggle("doc")
+    check("chip toggles", pn.opts["doc"] and pn.chips["doc"].on)
+    pn.toggle("doc")
+    pn._input_focus()
+    check("placeholder clears on focus", pn.input.getText() == "" and not pn.placeholder)
+    pn._input_blur()
+    check("placeholder returns when empty", pn.input.getText() == P.PLACEHOLDER and pn._input_text() == "")
+    if use_claude:
+        doc.getCurrentController().select(title)
+        pn.suggest[0].fn()   # "Tighten this slide's wording"
+        for _ in range(240):
+            if not pn.busy: break
+            time.sleep(0.25)
+        check("suggestion -> answer in chat", "✻ Claude" in pn.transcript and pn.last_answer, pn.transcript[-200:])
+        check("answer actions shown", pn.btn_insert.ctrl.isVisible() and pn.chat.isVisible() and not pn.welcome.isVisible())
+        check("no overlaps in conversation view", not overlaps(pn), overlaps(pn))
+        doc.getCurrentController().select(title)
+        pn.put("replace")
+        check("Replace from panel", title.getString() == pn.last_answer, title.getString())
+    pn.new_chat()
+    check("new chat resets", pn.transcript == "" and pn.session_id is None and pn.welcome.isVisible())
+    pn.dispose(); win.dispose()
     doc.close(True)
 except Exception:
     fails += 1; traceback.print_exc()
