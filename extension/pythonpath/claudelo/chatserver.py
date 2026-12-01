@@ -25,6 +25,7 @@ from . import core
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(HERE)), "web")
 DEFAULT_LOGO = os.path.join(os.path.dirname(os.path.dirname(HERE)), "icons", "claude-64.png")
+DEFAULT_THINKING = os.path.join(os.path.dirname(os.path.dirname(HERE)), "icons", "thinking.svg")
 
 SYSTEM = """You are Claude, chatting with the user in a window next to LibreOffice. A message
 may start with a [LibreOffice ...] block describing their current document and selection;
@@ -101,6 +102,21 @@ class ChatState:
                 "has_selection": c.has_selection}
 
 
+def _user_file(w: dict, key: str) -> str | None:
+    p = os.path.expanduser(w.get(key) or "")
+    return p if p and os.path.isfile(p) else None
+
+
+def logo_path(w: dict, thinking: bool = False) -> tuple[str, bool]:
+    """The logo to show, and whether it is the bundled animated thinking icon.
+    While thinking: the user's logo_thinking, else their own logo (animated with
+    CSS), else the bundled animation."""
+    if thinking:
+        own = _user_file(w, "logo_thinking") or _user_file(w, "logo")
+        return (own, False) if own else (DEFAULT_THINKING, True)
+    return _user_file(w, "logo") or DEFAULT_LOGO, False
+
+
 def look() -> dict:
     """Personal look from ~/.config/claude-libreoffice/config.json -> "window"."""
     w = core.config().get("window") or {}
@@ -113,7 +129,9 @@ def look() -> dict:
         "response_font": w.get("response_font"),
         "greeting": w.get("greeting"),
         "has_logo": True,
-        "thinking_animation": w.get("thinking_animation", "pulse"),
+        # the bundled thinking icon animates itself, so no extra CSS motion by default
+        "thinking_animation": w.get("thinking_animation",
+                                    "none" if logo_path(w, thinking=True)[1] else "pulse"),
     }
 
 
@@ -167,11 +185,7 @@ def make_handler(state: ChatState, token: str, port_box: dict):
                 # ?state=thinking -> the "logo_thinking" image if set (e.g. an animated one)
                 w = core.config().get("window") or {}
                 thinking = parse_qs(urlparse(self.path).query).get("state", [""])[0] == "thinking"
-                for key in (("logo_thinking", "logo") if thinking else ("logo",)):
-                    p = os.path.expanduser(w.get(key) or "")
-                    if p and os.path.isfile(p):
-                        return self._file(p)
-                return self._file(DEFAULT_LOGO)
+                return self._file(logo_path(w, thinking)[0])
             if path == "/api/state":
                 if not self._token_ok():
                     return self._send(403, b"forbidden", "text/plain")
@@ -309,8 +323,7 @@ def open_window(uno_ctx) -> str:
         _server = ChatServer(uno_ctx)
     window_py = os.path.join(HERE, "window.py")
     python = shutil.which("python3") or "/usr/bin/python3"
-    logo = os.path.expanduser((core.config().get("window") or {}).get("logo") or "")
-    icon = logo if logo and os.path.isfile(logo) else DEFAULT_LOGO
+    icon = logo_path(core.config().get("window") or {})[0]
     os.makedirs(os.path.dirname(core.LOG_PATH), exist_ok=True)
     # window.py is single-instance: a second launch just raises the open window
     with open(core.LOG_PATH, "a") as errlog:

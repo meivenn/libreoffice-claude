@@ -121,9 +121,10 @@ machine, so you can use your own logo and colours:
 Colour names: `bg`, `surface`, `surface-2`, `border`, `text`, `muted`,
 `accent`, `accent-text`, `user-bubble`, `code-bg`. `theme` is `auto`, `light`
 or `dark`. While Claude is thinking or writing, the reply's avatar shows
-`logo_thinking` (any image, including an animated GIF, WebP, APNG or SVG; it
-falls back to `logo`) with `thinking_animation` applied: `pulse` (default),
-`spin` or `none`. Use `none` if your thinking logo is already animated.
+`logo_thinking` (any image, including an animated GIF, WebP, APNG or SVG) with
+`thinking_animation` applied: `pulse`, `spin` or `none`. Without `logo_thinking`
+it shows your `logo` with a pulse, or, if you set neither, the built-in animated
+speech bubble. Use `none` if your thinking logo is already animated.
 Reopen the window to apply changes.
 
 All keys are optional. `model` picks a faster or cheaper model; the default is

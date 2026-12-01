@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Thinking icon for the chat window (original artwork, MIT like the rest of the repo):
+       a speech bubble that breathes while three dots do a typing wave. -->
+  <g>
+    <animateTransform attributeName="transform" type="scale" additive="sum"
+      values="1;1.04;1" keyTimes="0;0.5;1" dur="1.6s" repeatCount="indefinite"
+      calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1"/>
+    <animateTransform attributeName="transform" type="translate" additive="sum"
+      values="0 0;-1.28 -1.12;0 0" keyTimes="0;0.5;1" dur="1.6s" repeatCount="indefinite"
+      calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1"/>
+    <path fill="#d97757"
+      d="M14 8h36a8 8 0 0 1 8 8v24a8 8 0 0 1-8 8H26l-11 9.5a1.2 1.2 0 0 1-2-.9V48h1a8 8 0 0 1-8-8V16a8 8 0 0 1 8-8z"/>
+    <g fill="#ffffff">
+      <circle cx="21" cy="28" r="4">
+        <animate attributeName="cy" values="28;23;28;28" keyTimes="0;0.2;0.4;1" dur="1.2s" begin="0s" repeatCount="indefinite"
+          calcMode="spline" keySplines="0.4 0 0.6 1;0.4 0 0.6 1;0 0 1 1"/>
+        <animate attributeName="opacity" values="0.55;1;0.55;0.55" keyTimes="0;0.2;0.4;1" dur="1.2s" begin="0s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="32" cy="28" r="4">
+        <animate attributeName="cy" values="28;23;28;28" keyTimes="0;0.2;0.4;1" dur="1.2s" begin="0.15s" repeatCount="indefinite"
+          calcMode="spline" keySplines="0.4 0 0.6 1;0.4 0 0.6 1;0 0 1 1"/>
+        <animate attributeName="opacity" values="0.55;1;0.55;0.55" keyTimes="0;0.2;0.4;1" dur="1.2s" begin="0.15s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="43" cy="28" r="4">
+        <animate attributeName="cy" values="28;23;28;28" keyTimes="0;0.2;0.4;1" dur="1.2s" begin="0.3s" repeatCount="indefinite"
+          calcMode="spline" keySplines="0.4 0 0.6 1;0.4 0 0.6 1;0 0 1 1"/>
+        <animate attributeName="opacity" values="0.55;1;0.55;0.55" keyTimes="0;0.2;0.4;1" dur="1.2s" begin="0.3s" repeatCount="indefinite"/>
+      </circle>
+    </g>
+  </g>
+</svg>

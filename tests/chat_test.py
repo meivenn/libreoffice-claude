@@ -53,6 +53,17 @@ try:
     code, st = req(srv, "/api/state")
     check("state shows document", code == 200 and st["doc"]["kind"] == "text" and "selected" in st["doc"]["line"], st)
     check("default look", st["look"]["name"] == "Claude")
+    # with no personal settings: the bundled animated thinking icon, no extra CSS motion
+    import tempfile
+    empty = os.path.join(tempfile.mkdtemp(), "config.json")
+    with open(empty, "w") as f:
+        f.write("{}")
+    real_cfg, core.CONFIG_PATH = core.CONFIG_PATH, empty
+    with open(os.path.join(HERE, "..", "extension", "icons", "thinking.svg"), "rb") as f:
+        check("default thinking icon", req(srv, "/logo?state=thinking", token=False, raw=True)[1] == f.read())
+    check("default thinking animation none", req(srv, "/api/state")[1]["look"]["thinking_animation"] == "none")
+    check("default logo unchanged", req(srv, "/logo", token=False, raw=True)[1][:4] == b"\x89PNG")
+    core.CONFIG_PATH = real_cfg
     # apply
     code, r = req(srv, "/api/apply", {"text": "**He and I** went to the shop yesterday.", "mode": "replace"})
     check("apply replace (markdown stripped)", code == 200 and t.getString().split("\n")[1] == "He and I went to the shop yesterday.", t.getString())
@@ -90,6 +101,7 @@ try:
         mine = f.read()
     check("custom logo served", req(srv, "/logo", token=False, raw=True)[1] == mine)
     check("thinking logo falls back to logo", req(srv, "/logo?state=thinking", token=False, raw=True)[1] == mine)
+    check("own logo pulses while thinking", st["look"]["thinking_animation"] == "pulse")
     # an animated "thinking" logo (a plain test GIF) and an animation style
     from PIL import Image, ImageDraw
     gif = os.path.join(tmp, "thinking.gif")
