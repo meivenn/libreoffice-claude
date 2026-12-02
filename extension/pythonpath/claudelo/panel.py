@@ -91,15 +91,16 @@ def _luma(c: int) -> float:
 
 
 class _Mouse(unohelper.Base, XMouseListener):
-    def __init__(self, press, enter=None, leave=None):
-        self.press, self.enter, self.leave = press, enter, leave
+    def __init__(self, press, enter=None, leave=None, on_release=False):
+        self.press, self.enter, self.leave, self.on_release = press, enter, leave, on_release
 
     def mousePressed(self, ev):
-        if ev.Buttons == 1:
+        if ev.Buttons == 1 and not self.on_release:
             self.press()
 
     def mouseReleased(self, ev):
-        pass
+        if ev.Buttons == 1 and self.on_release:
+            self.press()
 
     def mouseEntered(self, ev):
         if self.enter:
@@ -182,12 +183,12 @@ class FlatButton:
     ignore custom colours under GTK, so this is drawn with a FixedText."""
 
     def __init__(self, panel: "Panel", name: str, label: str, fn, *, kind: str = "plain",
-                 align: int = 1, font=None, tip: str = ""):
+                 align: int = 1, font=None, tip: str = "", on_release: bool = False):
         self.panel, self.fn, self.kind, self.enabled, self.on = panel, fn, kind, True, False
         self.ctrl = panel._add("FixedText", name, Label=label, Align=align, NoLabel=True,
                                VerticalAlign=MIDDLE, FontDescriptor=font or _font(9.5), Border=0,
                                HelpText=tip)
-        m = _Mouse(self._click, lambda: self._paint(True), lambda: self._paint(False))
+        m = _Mouse(self._click, lambda: self._paint(True), lambda: self._paint(False), on_release)
         panel._keep.append(m)
         self.ctrl.addMouseListener(m)
         self._paint(False)
@@ -312,8 +313,10 @@ class Panel(unohelper.Base, XToolPanel, XSidebarPanel):
                                BackgroundColor=c["surface"], TextColor=c["muted"],
                                FontDescriptor=_font(10), Text=PLACEHOLDER,
                                HelpText="Ctrl+Enter sends")
-        self.btn_mode = FlatButton(self, "mode", "", self.choose_mode, kind="mode", align=0,
-                                   font=_font(9), tip="What Claude may do with your document")
+        # opens on release: a menu opened on press closes again when the button is let go
+        self.btn_mode = FlatButton(self, "mode", "", self.open_mode_menu, kind="mode", align=0,
+                                   font=_font(9), tip="What Claude may do with your document",
+                                   on_release=True)
         self.btn_send = FlatButton(self, "send", "Send", self.send_or_stop, kind="accent", font=_font(9.5, True))
 
         for key, ch in self.chips.items():
@@ -556,6 +559,10 @@ class Panel(unohelper.Base, XToolPanel, XSidebarPanel):
         if mode in MODES:
             self.mode = _last_mode = mode
             self._show_mode()
+
+    def open_mode_menu(self) -> None:
+        # after the click has been handled, so the menu doesn't see this click's events
+        core.on_main_thread(self.ctx, self.choose_mode)
 
     def choose_mode(self) -> None:
         """Native popup menu with the three modes, opening upwards."""
