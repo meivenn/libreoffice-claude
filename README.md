@@ -165,9 +165,49 @@ session afterwards.
 | Group | Tools |
 |---|---|
 | Any document | `read_document`, `convert`, `create_document`, `find_replace` |
-| Slides | `list_slides`, `edit_slide`, `add_slide`, `delete_slide`, `move_slide`, `export_slide_images` |
+| Slides | `list_slides`, `edit_slide` (title, body, speaker notes), `add_slide`, `delete_slide`, `move_slide`, `duplicate_slide`, `export_slide_images` |
+| Presentation design | `get_presentation_info`, `set_background`, `set_layout`, `set_transition`, `set_slide_size`, `format_all_text` |
+| Shapes on a slide | `list_shapes`, `add_shape`, `edit_shape`, `delete_shape`, `format_text` |
 | Spreadsheets | `read_sheet`, `write_cells` |
 | Open window | `get_active_document`, `read_active_document`, `get_selection`, `insert_text`, `save_active`, `open_file` |
+
+### Presentation design
+
+The design tools change everything about an Impress or PowerPoint deck, not just
+its text. They work on .odp and .pptx (and Draw pages, where it makes sense):
+
+- **Backgrounds** (`set_background`): solid colour, gradient or picture, per
+  slide (`slides=[1, 3]` or `"all"`) or per master page; `use_master` goes back to
+  the master's background.
+- **Layouts and master pages** (`set_layout`, `get_presentation_info`): layouts
+  such as `title`, `title_content`, `two_content`, `title_only`, `blank`,
+  `centered_text`, `four_content`. In PowerPoint files each PowerPoint layout
+  becomes a master page, so you pick it with `master=`.
+- **Shapes** (`list_shapes`, `add_shape`, `edit_shape`, `delete_shape`): text
+  boxes, rectangles, ellipses, triangles, arrows, stars, lines and pictures, on a
+  slide or on a master page (for a logo on every slide). Move, resize, rotate,
+  fill (colour, gradient, picture, transparency), outline, shadow and stacking
+  order.
+- **Text** (`format_text`): font, size, bold/italic/underline, colour, alignment,
+  bullets or numbering, indent level, line spacing, and vertical alignment, for a
+  whole shape, some paragraphs, or every occurrence of a word.
+- **Deck-wide styling** (`format_all_text`): "make every title dark blue" changes
+  the master text styles and the matching text on every slide.
+- **Transitions, hidden slides, timing** (`set_transition`), **slide size**
+  (`set_slide_size`: 16:9, 4:3, A4 … with the content scaled to fit), and
+  **speaker notes** (`edit_slide`).
+
+Lengths are in cm, or strings such as `"25%"` (of the slide), `"30mm"` or `"2in"`.
+Colours are `#1f3a93`, `rgb(31, 58, 147)` or names such as `dark blue`. Rotation
+is in degrees clockwise. Shapes are numbered back to front, as `list_shapes`
+shows them; you can also use their name, or `title` / `body`.
+
+All slide and design tools take an optional `path`. Leave it out to work on the
+presentation that's active in your LibreOffice window (needs `lo-live`), even if
+it was never saved. With `slide` left out as well, shape tools use the slide
+you're looking at. In the chat window's "Ask before edits" mode, each design
+change shows a card such as *Change the background of slide 3*, with the colour
+swatches or the picture.
 
 File tools run in a hidden headless LibreOffice with its own profile in
 `~/.cache/libreoffice-mcp`, so they work whether or not LibreOffice is open. If
@@ -192,12 +232,14 @@ Env vars: `LO_MCP_LIVE_PORT` (2002), `LO_MCP_WORKER_PORT` (2003), `LO_MCP_CACHE`
 ## Tests
 
 ```sh
-.venv/bin/python tests/smoke.py /tmp/lo-mcp-test        # MCP server tools
+.venv/bin/python tests/smoke.py /tmp/lo-mcp-test        # MCP server tools, incl. design tools on .pptx/.odp
 .venv/bin/python tests/ext_test.py /tmp/lo-ext-profile  # extension (add --no-claude to skip live Claude calls)
 .venv/bin/python tests/chat_test.py /tmp/lo-chat-profile # chat window server (--serve keeps it running to try the page)
 ```
 
-Both start their own LibreOffice with a throwaway profile.
+Each starts its own LibreOffice with a throwaway profile on its own ports
+(the smoke test uses 2013 and 2014), so they don't touch the LibreOffice you
+have open. The smoke test needs Pillow (`python-pillow`) to make a test picture.
 
 ## License
 

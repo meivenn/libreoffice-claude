@@ -99,6 +99,16 @@ try:
     check("describes a selection replace", title == "Replace your selection with" and detail == "Hello", (title, detail))
     title, detail = chatserver.describe_tool("write_cells", {"path": "/x/b.ods", "start_cell": "A1", "rows": [[1, 2]] * 10})
     check("describes cell writes", "A1" in title and "b.ods" in title and "2 more rows" in detail, (title, detail))
+    title, detail = chatserver.describe_tool("set_background", {"slides": [3], "color": "dark blue"})
+    visual = chatserver.describe_visual("set_background", {"slides": [3], "color": "dark blue"})
+    check("describes a background change", title == "Change the background of slide 3"
+          and detail == "Colour: dark blue" and visual["colors"][0]["css"] == "darkblue", (title, detail, visual))
+    title, detail = chatserver.describe_tool("format_all_text", {"role": "title", "color": "#1f3a93"})
+    check("describes a deck-wide restyle", title == "Restyle titles on every slide" and "#1f3a93" in detail, (title, detail))
+    title, _ = chatserver.describe_tool("edit_shape", {"slide": 2, "shape": 4, "x": 3})
+    check("describes a shape edit", title == "Change shape 4 on slide 2", title)
+    check("design tools have Always labels", all(t in chatserver.ALWAYS_LABELS for t in chatserver.DESIGN_TOOLS))
+    check("design read tools need no OK", {"get_presentation_info", "list_shapes"} <= set(core.READ_ONLY_TOOLS))
     if use_claude:
         # edits through the live connection of this test office
         edit_cfg = os.path.join(tempfile.mkdtemp(), "config.json")

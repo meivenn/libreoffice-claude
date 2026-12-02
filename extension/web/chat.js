@@ -234,6 +234,12 @@ const TOOL_LABELS = {
   insert_text: "Editing the document…", find_replace: "Editing the document…", edit_slide: "Editing the slide…",
   add_slide: "Adding a slide…", delete_slide: "Deleting a slide…", move_slide: "Moving a slide…",
   write_cells: "Writing cells…", save_active: "Saving…",
+  get_presentation_info: "Looking at the design…", list_shapes: "Looking at the slide…",
+  export_slide_images: "Looking at the slides…", duplicate_slide: "Duplicating a slide…",
+  set_background: "Changing the background…", set_layout: "Changing the layout…",
+  set_transition: "Setting transitions…", set_slide_size: "Changing the slide size…",
+  add_shape: "Adding a shape…", edit_shape: "Changing a shape…", delete_shape: "Deleting a shape…",
+  format_text: "Formatting text…", format_all_text: "Restyling the presentation…",
 };
 
 // ---------- permission cards
@@ -250,6 +256,8 @@ function permissionCard(ev) {
   card.querySelector(".perm-title").textContent = ev.title;
   const detail = card.querySelector(".perm-detail");
   if (ev.detail) detail.textContent = ev.detail; else detail.remove();
+  const visual = permissionVisual(ev);
+  if (visual) card.querySelector(".perm-btns").before(visual);
   card.querySelector('[data-d="always"]').textContent = ev.always_label || "Always allow this";
   card.querySelectorAll(".pbtn").forEach((b) => b.addEventListener("click", async () => {
     card.querySelectorAll(".pbtn").forEach((x) => (x.disabled = true));
@@ -262,6 +270,31 @@ function permissionCard(ev) {
   return card;
 }
 
+// colour swatches (a gradient strip for gradient backgrounds) and a picture preview
+function permissionVisual(ev) {
+  const colors = (ev.colors || []).filter((c) => CSS.supports("color", c.css));
+  if (!colors.length && !ev.image) return null;
+  const box = document.createElement("div"); box.className = "perm-visual";
+  if (ev.gradient && colors.length >= 2) {
+    const strip = document.createElement("span"); strip.className = "perm-gradient";
+    strip.style.background = `linear-gradient(90deg, ${colors[0].css}, ${colors[1].css})`;
+    strip.title = colors.map((c) => c.label).join(" → ");
+    box.appendChild(strip);
+  } else {
+    for (const c of colors) {
+      const sw = document.createElement("span"); sw.className = "perm-swatch";
+      const dot = document.createElement("i"); dot.style.background = c.css;
+      sw.append(dot, document.createTextNode(c.label));
+      box.appendChild(sw);
+    }
+  }
+  if (ev.image && ev.image.startsWith("data:image/")) {
+    const img = document.createElement("img"); img.className = "perm-image"; img.src = ev.image; img.alt = "";
+    box.appendChild(img);
+  }
+  return box;
+}
+
 function settleCard(card, decision) {
   if (card.classList.contains("settled")) return;
   card.classList.add("settled", decision === "allow" ? "allowed" : "denied");
@@ -269,6 +302,7 @@ function settleCard(card, decision) {
   const note = document.createElement("div"); note.className = "perm-result";
   note.textContent = decision === "allow" ? "Allowed" : "Not allowed";
   btns.replaceWith(note);
+  card.querySelector(".perm-visual")?.remove();
   if (document.activeElement === document.body) input.focus();
 }
 

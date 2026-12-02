@@ -8,9 +8,11 @@ drive it. UNO work is handed to LibreOffice's main thread via call_main().
 
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -45,7 +47,14 @@ instead of only replying with the text. The document is open in the user's Libre
 window: use the live tools (get_active_document, read_active_document, get_selection,
 insert_text; insert_text with replace_selection=true replaces their selection) or, if it
 has a path, the path-based tools with that path. Changes appear immediately. Don't save
-unless asked. After making changes, say briefly what you changed."""
+unless asked. After making changes, say briefly what you changed.
+
+For presentations you can change the whole design: backgrounds (set_background), layouts
+and master pages (set_layout, get_presentation_info), shapes (list_shapes, add_shape,
+edit_shape, delete_shape), text formatting (format_text, and format_all_text for
+deck-wide changes like "make every title dark blue"), transitions, slide size and notes.
+Omit path in these tools to work on the presentation open in the window. Look at the
+result with export_slide_images when the change is visual."""
 
 ASK_SYSTEM = """ Reading is always allowed; the user is asked to approve each change. If they
 decline, don't try again or work around it: ask what they would like instead."""
@@ -201,13 +210,174 @@ def describe_tool(tool: str, a: dict) -> tuple[str, str]:
         return ("Save the document" + (f" as {a['path']}" if a.get("path") else "")), ""
     if tool == "open_file":
         return f"Open {a.get('path')}", ""
+    if tool in DESIGN_TOOLS:
+        return _describe_design(tool, a)
     return f"Use {tool}", _clip(json.dumps(a, ensure_ascii=False, indent=1))
+
+
+# ---- presentation design tools
+
+DESIGN_TOOLS = ("duplicate_slide", "set_background", "set_layout", "set_transition", "set_slide_size",
+                "add_shape", "edit_shape", "delete_shape", "format_text", "format_all_text")
+
+
+def _slides(v) -> str:
+    """'slide 3', 'slides 1, 2 and 5', 'every slide'."""
+    if v in (None, "all"):
+        return "every slide"
+    nums = [v] if isinstance(v, (int, str)) else list(v)
+    if len(nums) == 1:
+        return f"slide {nums[0]}"
+    return "slides " + ", ".join(str(n) for n in nums[:-1]) + f" and {nums[-1]}"
+
+
+def _where(a: dict) -> str:
+    if a.get("master") is not None:
+        return "every slide using master “all”" if a["master"] == "all" else f"master page “{a['master']}”"
+    return f"slide {a['slide']}" if a.get("slide") is not None else "the current slide"
+
+
+def _shape(a: dict) -> str:
+    v = a.get("shape")
+    return f"shape {v}" if isinstance(v, int) or str(v).strip().isdigit() else f"“{v}”"
+
+
+def _of(a: dict) -> str:
+    return f" of {_name(a['path'])}" if a.get("path") else ""
+
+
+def _settings(a: dict, keys: tuple) -> str:
+    out = []
+    for k in keys:
+        v = a.get(k)
+        if v is None or v == "" or v is False and k not in ("bold", "italic", "underline", "shadow"):
+            continue
+        label = k.replace("_", " ")
+        if k in ("x", "y", "width", "height") and isinstance(v, (int, float)):
+            v = f"{v:g} cm"
+        elif k in ("size", "line_width", "space_before", "space_after") and isinstance(v, (int, float)):
+            v = f"{v:g} pt"
+        elif k in ("rotation", "gradient_angle") and isinstance(v, (int, float)):
+            v = f"{v:g}°"
+        elif k in ("duration", "advance_after") and isinstance(v, (int, float)):
+            v = "on click" if k == "advance_after" and not v else f"{v:g} s"
+        elif isinstance(v, bool):
+            v = "yes" if v else "no"
+        elif isinstance(v, list):
+            v = ", ".join(map(str, v))
+        out.append(f"{label}: {_clip(v, 200)}")
+    return "\n".join(out)
+
+
+TEXT_KEYS = ("font", "size", "bold", "italic", "underline", "color", "align")
+
+
+def _describe_design(tool: str, a: dict) -> tuple[str, str]:
+    if tool == "duplicate_slide":
+        return f"Duplicate slide {a.get('slide')}{_of(a)}", ""
+    if tool == "set_background":
+        target = (_slides(a.get("slides")) if a.get("master") is None else
+                  "all master pages" if a["master"] == "all" else f"master page “{a['master']}”")
+        if a.get("use_master"):
+            what = "Use the master's background"
+        elif a.get("image"):
+            what = f"Picture: {a['image']} ({a.get('image_mode') or 'stretch'})"
+        elif a.get("gradient_to"):
+            what = (f"Gradient: {a.get('color') or 'white'} → {a['gradient_to']}"
+                    f" ({a.get('gradient_style') or 'linear'}, {a.get('gradient_angle') or 0:g}°)")
+        elif a.get("color"):
+            what = f"Colour: {a['color']}"
+        else:
+            what = ""
+        extra = _settings(a, ("transparency", "show_master_objects"))
+        return f"Change the background of {target}{_of(a)}", "\n".join(x for x in (what, extra) if x)
+    if tool == "set_layout":
+        return (f"Change the layout of {_slides(a.get('slides'))}{_of(a)}",
+                _settings(a, ("layout", "master")))
+    if tool == "set_transition":
+        return (f"Set the transition of {_slides(a.get('slides'))}{_of(a)}",
+                _settings(a, ("effect", "direction", "duration", "advance_after", "hidden")))
+    if tool == "set_slide_size":
+        size = a.get("size") or f"{a.get('width')} × {a.get('height')} cm"
+        return (f"Change the slide size{_of(a)} to {size}" + (" (portrait)" if a.get("portrait") else ""),
+                "Shapes are scaled to fit" if a.get("scale_content", True) else "Shapes keep their size and place")
+    if tool == "add_shape":
+        kind = (a.get("kind") or "text").replace("_", " ")
+        kind = "text box" if kind == "text" else kind
+        return (f"Add {'an' if kind[0] in 'aeiou' else 'a'} {kind} to {_where(a)}{_of(a)}",
+                "\n".join(x for x in (_clip(a.get("text"), 300),
+                                      _settings(a, ("image", "x", "y", "width", "height", "fill", "line_color",
+                                                    "line_width", "rotation") + TEXT_KEYS)) if x))
+    if tool == "edit_shape":
+        return (f"Change {_shape(a)} on {_where(a)}{_of(a)}",
+                _settings(a, ("x", "y", "width", "height", "rotation", "fill", "gradient_to", "image",
+                              "transparency", "line_color", "line_width", "arrow", "shadow", "z_order",
+                              "name", "text")))
+    if tool == "delete_shape":
+        return f"Delete {_shape(a)} from {_where(a)}{_of(a)}", ""
+    if tool == "format_text":
+        part = (f"“{a['match']}” in " if a.get("match") else
+                f"paragraph {', '.join(map(str, a['paragraphs']))} of " if a.get("paragraphs") else "")
+        return (f"Format the text of {part}{_shape(a)} on {_where(a)}{_of(a)}",
+                _settings(a, TEXT_KEYS + ("bullets", "bullet_char", "indent_level", "line_spacing",
+                                          "space_before", "space_after", "vertical_align", "autofit")))
+    if tool == "format_all_text":
+        role = {"all": "all text", "text_boxes": "text boxes", "body": "body text"}.get(a.get("role"),
+                                                                                         f"{a.get('role')}s")
+        scope = (" (master styles only)" if a.get("masters_only") else
+                 f" on {_slides(a['slides'])}" if a.get("slides") is not None else
+                 f" on slides using master “{a['master']}”" if a.get("master") else " on every slide")
+        return f"Restyle {role}{scope}{_of(a)}", _settings(a, TEXT_KEYS)
+    return f"Use {tool}", ""
+
+
+COLOR_KEYS = ("color", "gradient_to", "fill", "line_color")
+IMAGE_MAX = 3 * 1024 * 1024
+
+
+def describe_visual(tool: str, a: dict) -> dict:
+    """Colour swatches and a picture thumbnail for a permission card. Colours are
+    sent as CSS colours (the page ignores names it doesn't know)."""
+    if tool not in DESIGN_TOOLS:
+        return {}
+    out: dict = {}
+    colors = []
+    for k in COLOR_KEYS:
+        v = a.get(k)
+        if isinstance(v, str) and v.strip() and v.strip().lower() != "none":
+            css = v.strip()
+            if re.fullmatch(r"[0-9a-fA-F]{6}|[0-9a-fA-F]{3}", css):
+                css = "#" + css
+            elif not css.startswith(("#", "rgb")):
+                css = re.sub(r"[\s_-]", "", css.lower())
+            colors.append({"css": css, "label": v.strip()})
+    if colors:
+        out["colors"] = colors
+        if a.get("gradient_to") and tool == "set_background":
+            out["gradient"] = True
+    img = a.get("image")
+    if isinstance(img, str) and img:
+        p = os.path.expanduser(img)
+        mime = mimetypes.guess_type(p)[0] or ""
+        try:
+            if mime.startswith("image/") and mime != "image/svg+xml" and os.path.getsize(p) <= IMAGE_MAX:
+                with open(p, "rb") as f:
+                    out["image"] = f"data:{mime};base64," + base64.b64encode(f.read()).decode()
+        except OSError:
+            pass
+    return out
 
 
 ALWAYS_LABELS = {
     "insert_text": "Always allow text changes", "find_replace": "Always allow find & replace",
     "edit_slide": "Always allow slide edits", "write_cells": "Always allow cell edits",
     "save_active": "Always allow saving",
+    "add_slide": "Always allow adding slides", "duplicate_slide": "Always allow duplicating slides",
+    "set_background": "Always allow background changes", "set_layout": "Always allow layout changes",
+    "set_transition": "Always allow transition changes", "set_slide_size": "Always allow slide size changes",
+    "add_shape": "Always allow adding shapes", "edit_shape": "Always allow shape changes",
+    "delete_shape": "Always allow deleting shapes", "format_text": "Always allow text formatting",
+    "format_all_text": "Always allow deck-wide text styling",
 }
 
 
@@ -400,7 +570,8 @@ def make_handler(state: ChatState, token: str, port_box: dict):
             p = state.pending[pid] = {"event": threading.Event(), "decision": "deny", "tool": short}
             title, detail = describe_tool(short, args)
             emit({"type": "permission", "id": pid, "tool": short, "title": title, "detail": detail,
-                  "always_label": ALWAYS_LABELS.get(short, "Always allow this")})
+                  "always_label": ALWAYS_LABELS.get(short, "Always allow this"),
+                  **describe_visual(short, args)})
             try:
                 p["event"].wait(float(core.config().get("timeout", 600)))
             finally:

@@ -259,7 +259,7 @@ def ensure_live_port(port: int, profile_url: str | None = None) -> None:
 
 # LibreOffice MCP tools that only read; in "ask" mode everything else needs the user's OK
 READ_ONLY_TOOLS = ("read_document", "list_slides", "read_sheet", "get_active_document",
-                   "read_active_document", "get_selection")
+                   "read_active_document", "get_selection", "get_presentation_info", "list_shapes")
 
 
 def run_claude(prompt: str, system: str, session_id: str | None = None,
