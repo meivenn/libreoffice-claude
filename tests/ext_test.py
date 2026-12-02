@@ -2,13 +2,13 @@
    python tests/ext_test.py <profile-dir> [--no-claude]
 Installs dist/claude-libreoffice.oxt into that profile, starts a headless
 office on port 2005, and drives the extension's own code over the bridge."""
-import os, subprocess, sys, time, traceback
+import json, os, subprocess, sys, time, traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "extension", "pythonpath"))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import uno
 import server  # reuse _connect/_props
-from claudelo import core
+from claudelo import chatserver, core
 
 profile = os.path.abspath(sys.argv[1]); use_claude = "--no-claude" not in sys.argv
 purl = uno.systemPathToFileUrl(profile)
@@ -91,7 +91,7 @@ try:
         cfg["mcp_server"] = os.path.join(HERE, "..", "run.sh")
         t0 = time.time()
         a3 = core.run_claude("Use the libreoffice tools to add a new final paragraph to my open document that says exactly: EDITED BY CLAUDE",
-                             panel.SYSTEM + panel.EDIT_SYSTEM, allow_edit=True, cfg=cfg)
+                             panel.SYSTEM + chatserver.EDIT_SYSTEM, allow_edit=True, cfg=cfg)
         check("edit mode changed the document", "EDITED BY CLAUDE" in text.getString(),
               f"{time.time()-t0:.1f}s: {a3.error or a3.text!r}")
 
@@ -142,8 +142,12 @@ try:
     frame = doc.getCurrentController().getFrame()
     pn = P.Panel(ctx, frame, win)
     pn.layout(340, 760)
-    check("chips default: selection on, others off",
-          [pn.chips[k].on for k in ("sel", "doc", "edit")] == [True, False, False])
+    check("chips default: selection on, whole doc off", [pn.chips[k].on for k in ("sel", "doc")] == [True, False])
+    check("no Insert/Replace buttons", not hasattr(pn, "btn_insert") and not hasattr(pn, "btn_replace"))
+    check("default mode: ask before edits", pn.mode == "ask" and "Ask before edits" in pn.btn_mode.ctrl.getModel().Label)
+    pn.set_mode("chat"); check("mode switches", pn.mode == "chat" and "Chat only" in pn.btn_mode.ctrl.getModel().Label)
+    check("chat-only prompt", "cannot change the document" in pn.system_prompt())
+    pn.set_mode("ask"); check("ask prompt", "approve each change" in pn.system_prompt())
     check("start screen shown", pn.welcome.isVisible() and not pn.chat.isVisible())
     check("impress suggestions", pn.suggest[0].ctrl.getModel().Label.strip() == P.SUGGESTIONS["presentation"][0][0])
     check("context line", pn.context.getModel().Label.startswith("Impress · Slide 1"), pn.context.getModel().Label)
@@ -165,6 +169,30 @@ try:
     for w_, h_ in ((240, 420), (340, 760), (600, 1000)):
         pn.layout(w_, h_)
         check(f"no overlapping controls at {w_}x{h_}", not overlaps(pn), overlaps(pn))
+    # a permission card (no Claude needed): shown, answered, gone
+    import threading as _th
+    pn.busy = True
+    got = {}
+    th = _th.Thread(target=lambda: got.update(r=pn._on_permission(
+        {"tool_name": "mcp__libreoffice__insert_text", "input": {"text": "Hello", "replace_selection": True}})))
+    th.start()
+    for _ in range(40):
+        if pn.pending: break
+        time.sleep(0.1)
+    check("permission card shown", pn.pending is not None and pn.perm_title.isVisible()
+          and "Replace your selection" in pn.perm_title.getModel().Label, pn.perm_title.getModel().Label)
+    for w_, h_ in ((240, 420), (340, 760)):
+        pn.layout(w_, h_)
+        check(f"no overlaps with the card at {w_}x{h_}", not overlaps(pn), overlaps(pn))
+    pn.answer("always"); th.join(5)
+    check("allowed -> allow", got.get("r", {}).get("behavior") == "allow", got)
+    time.sleep(0.5)
+    check("card hidden after answer", pn.pending is None and not pn.perm_title.isVisible())
+    check("always allow remembered", pn._on_permission({"tool_name": "mcp__libreoffice__insert_text", "input": {}})["behavior"] == "allow")
+    check("other tools still ask -> denied when not busy", (setattr(pn, "busy", False) or
+          pn._on_permission({"tool_name": "mcp__libreoffice__delete_slide", "input": {}})["behavior"]) == "deny")
+    pn.new_chat(); check("new chat forgets always-allow", not pn.always)
+    pn.notes = []
     pn.toggle("doc")
     check("chip toggles", pn.opts["doc"] and pn.chips["doc"].on)
     pn.toggle("doc")
@@ -173,17 +201,41 @@ try:
     pn._input_blur()
     check("placeholder returns when empty", pn.input.getText() == P.PLACEHOLDER and pn._input_text() == "")
     if use_claude:
+        # ask mode: Claude asks, the test clicks Allow, the slide title changes
+        live_cfg = os.path.join(profile, "claude-config.json")
+        with open(live_cfg, "w") as f:
+            json.dump({"live_port": 2005}, f)
+        real_cfg, core.CONFIG_PATH = core.CONFIG_PATH, live_cfg
+        before = title.getString()
         doc.getCurrentController().select(title)
-        pn.suggest[0].fn()   # "Tighten this slide's wording"
-        for _ in range(240):
+        pn.set_mode("ask")
+        seen = []
+        def clicker():
+            for _ in range(1200):
+                if pn.pending:
+                    seen.append(pn.perm_title.getModel().Label); pn.answer("allow")
+                if not pn.busy and seen: return
+                time.sleep(0.1)
+        pn.send("Replace my selection in the document with exactly: Panel edits work")
+        _th.Thread(target=clicker, daemon=True).start()
+        for _ in range(1200):
             if not pn.busy: break
             time.sleep(0.25)
-        check("suggestion -> answer in chat", "✻ Claude" in pn.transcript and pn.last_answer, pn.transcript[-200:])
-        check("answer actions shown", pn.btn_insert.ctrl.isVisible() and pn.chat.isVisible() and not pn.welcome.isVisible())
+        check("ask: card appeared", bool(seen), seen)
+        check("ask: allowed edit applied", title.getString().strip() == "Panel edits work", title.getString())
+        check("ask: noted in the conversation", "✓ Allowed" in pn.transcript and "CLAUDE" in pn.transcript, pn.transcript[-300:])
+        check("copy button after answer", pn.btn_copy.ctrl.isVisible() and pn.chat.isVisible() and not pn.welcome.isVisible())
         check("no overlaps in conversation view", not overlaps(pn), overlaps(pn))
-        doc.getCurrentController().select(title)
-        pn.put("replace")
-        check("Replace from panel", title.getString() == pn.last_answer, title.getString())
+        # auto mode: no card
+        pn.new_chat(); doc.getCurrentController().select(title); pn.set_mode("auto"); seen.clear()
+        pn.send("Replace my selection in the document with exactly: Auto works too")
+        for _ in range(1200):
+            if pn.pending: seen.append(1)
+            if not pn.busy: break
+            time.sleep(0.25)
+        check("auto: no card, edit applied", not seen and title.getString().strip() == "Auto works too", title.getString())
+        title.setString(before); pn.set_mode("ask")
+        core.CONFIG_PATH = real_cfg
     pn.new_chat()
     check("new chat resets", pn.transcript == "" and pn.session_id is None and pn.welcome.isVisible())
     pn.dispose(); win.dispose()

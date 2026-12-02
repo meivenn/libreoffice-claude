@@ -82,19 +82,23 @@ LibreOffice starts.
 
 ### Chat panel (Ctrl+Shift+Alt+J or the speech-bubble tab in the sidebar)
 
-A conversation that remembers what you said earlier (per document window).
-Checkboxes control what Claude sees and can do:
+A conversation that remembers what you said earlier (per document window),
+with the same edit modes as the chat window. The **Selection** and **Whole doc**
+pills choose what Claude sees with your message.
 
-- **Send my selection**: on by default
-- **Send the whole document**: the full text, for questions about all of it
-- **Let Claude edit the document**: Claude gets the MCP server's tools and can
-  change the open document itself ("add a slide about Q3", "make all headings
-  shorter"). LibreOffice opens its local control port automatically for this.
-  Needs the MCP server below.
+Claude changes the document itself ("fix the grammar of my selection", "give
+the deck a darker background"). The menu next to **Send** sets what it may do:
 
-**Insert** and **Replace** put Claude's last answer at your cursor or over your
-selection. **Ctrl+Enter** sends. While Claude is working, the Send button
-becomes **Stop**.
+- **Ask before edits** (default): each change appears as a card above the
+  message box, with what Claude wants to do and a preview, and **Allow**,
+  **Always allow** (for the rest of this chat) and **Deny**. The conversation
+  notes what you allowed.
+- **Edit automatically**: Claude changes the document without asking.
+- **Chat only**: Claude only answers.
+
+Editing needs the MCP server below; LibreOffice opens its local control port
+for it automatically. **Ctrl+Enter** sends, and while Claude is working the
+Send button becomes **Stop**. **Copy answer** copies Claude's last reply.
 
 ### Settings
 
