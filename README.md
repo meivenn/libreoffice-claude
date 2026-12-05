@@ -248,3 +248,7 @@ have open. The smoke test needs Pillow (`python-pillow`) to make a test picture.
 ## License
 
 MIT
+
+
+
+[![M8ven Verified](https://m8ven.ai/badge/mcp/meivenn-libreoffice-claude-jyzn22?variant=verified&v=d232e0503cb7bbe8eb2147e4f5891b81)](https://m8ven.ai/mcp/meivenn-libreoffice-claude-jyzn22?s=readme)
