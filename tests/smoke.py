@@ -255,6 +255,17 @@ try:
     run("live: titles", s.format_all_text, role="title", color="red")
     run("live: info", s.get_presentation_info)
     check("live: still unsaved", ldoc.isModified() and not ldoc.getURL())
+    act = run("live: active document", s.get_active_document) or {}
+    check("live: active is the deck", act.get("type") == "presentation" and act.get("path") is None, act)
+    ldoc.getCurrentController().select(ldoc.getDrawPages().getByIndex(1).getByIndex(2))
+    sel = run("live: selection", s.get_selection) or {}
+    check("live: selection seen", bool(sel), sel)
+    saved = T + "/live-saved.odp"
+    run("live: save as", s.save_active, saved)
+    check("live: saved to disk", os.path.exists(saved) and ldoc.getURL().endswith("live-saved.odp"))
+    run("live: save again", s.save_active)
+    opened = run("live: open file", s.open_file, doc) or {}
+    check("live: file opened in window", (opened.get("path") or "").endswith("notes.docx"), opened)
 finally:
     try:
         desk.terminate()

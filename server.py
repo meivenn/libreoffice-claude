@@ -40,6 +40,7 @@ import functools
 
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 LIVE_PORT = int(os.environ.get("LO_MCP_LIVE_PORT", "2002"))
 WORKER_PORT = int(os.environ.get("LO_MCP_WORKER_PORT", "2003"))
@@ -61,7 +62,37 @@ mcp = MCPServer(
     ),
 )
 
-def tool(fn):
+def _hints(read_only: bool, destructive: bool, idempotent: bool) -> ToolAnnotations:
+    # Every tool works on local files and the local LibreOffice only: never open-world.
+    return ToolAnnotations(readOnlyHint=read_only, destructiveHint=destructive,
+                           idempotentHint=idempotent, openWorldHint=False)
+
+
+# Reads documents; changes no file. (May start the hidden headless LibreOffice
+# worker to do so, which is not a change to anything the user owns.)
+READ = _hints(read_only=True, destructive=False, idempotent=True)
+# Sets content, formatting or an output file to the given value: may replace what
+# was there, but repeating the same call changes nothing more.
+OVERWRITE = _hints(read_only=False, destructive=True, idempotent=True)
+# Removes or replaces content; repeating the call removes more.
+DESTRUCTIVE = _hints(read_only=False, destructive=True, idempotent=False)
+# Adds or reorders content without removing any; repeating the call adds more.
+ADD = _hints(read_only=False, destructive=False, idempotent=False)
+# Opens a file in the LibreOffice window; changes no file.
+OPEN = _hints(read_only=False, destructive=False, idempotent=True)
+
+
+def tool(hints: ToolAnnotations):
+    """Register a tool with its behaviour hints (all four are required)."""
+    given = hints.model_dump(by_alias=True)
+    missing = [k for k in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
+               if not isinstance(given.get(k), bool)]
+    if missing:
+        raise TypeError(f"tool hints missing: {missing}")
+    return lambda fn: _register(fn, hints)
+
+
+def _register(fn, hints: ToolAnnotations):
     """Register a tool, passing its error messages through to Claude (the SDK
     would otherwise replace them with a generic 'Error executing tool'), and close
     the worker documents it used once it has returned (see _close_pending)."""
@@ -79,7 +110,7 @@ def tool(fn):
             raise ToolError(msg)
         finally:
             _close_pending()
-    mcp.tool()(wrapper)
+    mcp.tool(annotations=hints)(wrapper)
     return wrapper
 
 
@@ -581,10 +612,12 @@ def _parse_slides(content: str) -> list[dict]:
 # --------------------------------------------------------------------------
 
 
-@tool
+@tool(READ)
 def read_document(path: str) -> str:
     """Read all text of a document: Writer/Word (headings as #, tables as |),
-    Impress/PowerPoint (slide by slide with notes), Calc/Excel (each sheet as rows)."""
+    Impress/PowerPoint (slide by slide with notes), Calc/Excel (each sheet as rows).
+    Read-only: never changes the file (if it isn't open in LibreOffice, a hidden
+    headless LibreOffice is started to read it)."""
     with _open(path) as d:
         return _read_text(d)
 
@@ -620,7 +653,7 @@ def _read_text(d: Doc) -> str:
     )
 
 
-@tool
+@tool(OVERWRITE)
 def convert(path: str, format: str, out_dir: str | None = None) -> str:
     """Export a document to another format (pdf, docx, odt, pptx, odp, xlsx, ods, csv,
     html, txt, png, svg, ...). Writes next to the source unless out_dir is given.
@@ -637,7 +670,7 @@ def convert(path: str, format: str, out_dir: str | None = None) -> str:
     return out
 
 
-@tool
+@tool(OVERWRITE)
 def create_document(path: str, content: str = "", overwrite: bool = False) -> str:
     """Create a new document; the type comes from the extension (.odt/.docx,
     .odp/.pptx, .ods/.xlsx/.csv-like content).
@@ -691,7 +724,7 @@ def create_document(path: str, content: str = "", overwrite: bool = False) -> st
     return f"Created {p}{summary}"
 
 
-@tool
+@tool(DESTRUCTIVE)
 def find_replace(path: str, search: str, replace: str, regex: bool = False,
                  case_sensitive: bool = False) -> str:
     """Replace text everywhere in a document (all sheets / all slides and their notes).
@@ -729,16 +762,18 @@ def find_replace(path: str, search: str, replace: str, regex: bool = False,
 # --------------------------------------------------------------------------
 
 
-@tool
+@tool(READ)
 def list_slides(path: str | None = None) -> list[dict]:
     """List every slide with its number, title, body text and speaker notes.
-    Omit path to use the presentation open in LibreOffice."""
+    Omit path to use the presentation open in LibreOffice.
+    Read-only: never changes the file (if it isn't open in LibreOffice, a hidden
+    headless LibreOffice is started to read it)."""
     with _deck(path) as d:
         pages = d.doc.getDrawPages()
         return [_slide_info(pages.getByIndex(i), i + 1) for i in range(pages.getCount())]
 
 
-@tool
+@tool(OVERWRITE)
 def edit_slide(path: str | None = None, *, slide: int, title: str | None = None,
                body: str | None = None, notes: str | None = None) -> str:
     """Change a slide's title, body and/or speaker notes (omit what should stay).
@@ -748,7 +783,7 @@ def edit_slide(path: str | None = None, *, slide: int, title: str | None = None,
         return f"Updated slide {slide}{d.note()}"
 
 
-@tool
+@tool(ADD)
 def add_slide(path: str | None = None, *, title: str = "", body: str = "", notes: str = "",
               position: int | None = None, layout: LayoutName = "title_content") -> str:
     """Insert a new slide. position is the slide number it should become (default: at the end).
@@ -768,7 +803,7 @@ def add_slide(path: str | None = None, *, title: str = "", body: str = "", notes
         return f"Added slide {pos}{d.note()}"
 
 
-@tool
+@tool(DESTRUCTIVE)
 def delete_slide(path: str | None = None, *, slide: int) -> str:
     """Delete one slide."""
     with _deck(path, save=True, undo="Delete slide") as d:
@@ -800,7 +835,7 @@ def _move(d: Doc, frm: int, to: int) -> None:
         raise RuntimeError("LibreOffice did not move the slide.")
 
 
-@tool
+@tool(ADD)
 def move_slide(path: str | None = None, *, slide: int, to: int) -> str:
     """Move a slide so it becomes slide number `to`."""
     with _deck(path, save=True, view=True, undo="Move slide") as d:
@@ -808,7 +843,7 @@ def move_slide(path: str | None = None, *, slide: int, to: int) -> str:
         return f"Moved slide {slide} to position {to}{d.note()}"
 
 
-@tool
+@tool(ADD)
 def duplicate_slide(path: str | None = None, *, slide: int) -> str:
     """Copy a slide (content, background, notes, transition); the copy follows the original."""
     with _deck(path, save=True, undo="Duplicate slide") as d:
@@ -816,7 +851,7 @@ def duplicate_slide(path: str | None = None, *, slide: int) -> str:
         return f"Duplicated slide {slide} as slide {slide + 1}{d.note()}"
 
 
-@tool
+@tool(OVERWRITE)
 def export_slide_images(path: str | None = None, slides: list[int] | None = None, width: int = 1280,
                         out_dir: str | None = None, return_images: bool = False) -> list:
     """Render slides (or Draw pages) to PNG so you can see the design.
@@ -1451,11 +1486,13 @@ def _master_styles(doc, master) -> Any:
     return fam.getByName(master.Name) if fam.hasByName(master.Name) else None
 
 
-@tool
+@tool(READ)
 def get_presentation_info(path: str | None = None) -> dict:
     """The design of a presentation: slide size, master pages (with backgrounds,
     title/body fonts and which slides use them), the available layouts, and each
-    slide's layout, master, background, transition and hidden state."""
+    slide's layout, master, background, transition and hidden state.
+    Read-only: never changes the file (if it isn't open in LibreOffice, a hidden
+    headless LibreOffice is started to read it)."""
     with _deck(path, kinds=("presentation", "drawing")) as d:
         doc = d.doc
         pages = doc.getDrawPages()
@@ -1505,12 +1542,14 @@ def get_presentation_info(path: str | None = None) -> dict:
         return res
 
 
-@tool
+@tool(READ)
 def list_shapes(path: str | None = None, *, slide: int | None = None, master: str | None = None) -> dict:
     """List the shapes on a slide (or on a master page) in stacking order, back to
     front: number, name, type, position and size in cm, rotation, text, text font,
     fill and line. Shape numbers/names are what the other shape tools take.
-    With the deck open in LibreOffice, slide can be omitted for the current slide."""
+    With the deck open in LibreOffice, slide can be omitted for the current slide.
+    Read-only: never changes the file (if it isn't open in LibreOffice, a hidden
+    headless LibreOffice is started to read it)."""
     with _deck(path, kinds=("presentation", "drawing")) as d:
         page, where = _target(d, slide, master)
         return {"page": where, "slide_width_cm": _cm(page.Width), "slide_height_cm": _cm(page.Height),
@@ -1520,7 +1559,7 @@ def list_shapes(path: str | None = None, *, slide: int | None = None, master: st
 # ---- slide design tools
 
 
-@tool
+@tool(OVERWRITE)
 def set_background(path: str | None = None, *, slides: Slides | None = None, master: str | None = None,
                    color: str | None = None, gradient_to: str | None = None, gradient_angle: float = 0,
                    gradient_style: GradientStyle = "linear", image: str | None = None,
@@ -1582,7 +1621,7 @@ def set_background(path: str | None = None, *, slides: Slides | None = None, mas
         return f"Background of {where} set to {desc}{d.note()}"
 
 
-@tool
+@tool(OVERWRITE)
 def set_layout(path: str | None = None, *, slides: Slides, layout: LayoutName | None = None,
                master: str | None = None) -> str:
     """Change slides' layout (placeholder arrangement: title, title_content,
@@ -1606,7 +1645,7 @@ def set_layout(path: str | None = None, *, slides: Slides, layout: LayoutName | 
         return f"{_span(nums, d.doc.getDrawPages().getCount()).capitalize()} now use {what}{d.note()}"
 
 
-@tool
+@tool(OVERWRITE)
 def set_transition(path: str | None = None, *, slides: Slides, effect: TransitionName | None = None,
                    direction: Literal["left", "right", "top", "bottom"] | None = None,
                    duration: float | None = None, advance_after: float | None = None,
@@ -1665,7 +1704,7 @@ SIZES = {"16:9": (28.0, 15.75), "16:10": (28.0, 17.5), "4:3": (28.0, 21.0),
          "widescreen": (33.867, 19.05), "a4": (29.7, 21.0), "letter": (27.94, 21.59)}
 
 
-@tool
+@tool(OVERWRITE)
 def set_slide_size(path: str | None = None, *, size: Literal["16:9", "16:10", "4:3", "widescreen", "a4", "letter"] | None = None,
                    width: Length | None = None, height: Length | None = None,
                    portrait: bool = False, scale_content: bool = True) -> str:
@@ -1716,7 +1755,7 @@ def set_slide_size(path: str | None = None, *, size: Literal["16:9", "16:10", "4
 # ---- shape tools
 
 
-@tool
+@tool(ADD)
 def add_shape(path: str | None = None, *, slide: int | None = None, master: str | None = None,
               kind: ShapeKind = "text", text: str = "", x: Length = "10%", y: Length = "10%",
               width: Length | None = None, height: Length | None = None,
@@ -1802,7 +1841,7 @@ def add_shape(path: str | None = None, *, slide: int | None = None, master: str 
         return f"Added a {kind} as shape {n}{f' ({name})' if name else ''} on {where}{d.note()}"
 
 
-@tool
+@tool(OVERWRITE)
 def edit_shape(path: str | None = None, *, slide: int | None = None, master: str | None = None,
                shape: str | int, x: Length | None = None, y: Length | None = None,
                width: Length | None = None, height: Length | None = None, rotation: float | None = None,
@@ -1866,7 +1905,7 @@ def edit_shape(path: str | None = None, *, slide: int | None = None, master: str
         return f"Shape {sh.Name or n} on {where}: {'; '.join(done)}{d.note()}"
 
 
-@tool
+@tool(DESTRUCTIVE)
 def delete_shape(path: str | None = None, *, slide: int | None = None, master: str | None = None,
                  shape: str | int) -> str:
     """Delete a shape (number or name from list_shapes) from a slide or master page."""
@@ -1878,7 +1917,7 @@ def delete_shape(path: str | None = None, *, slide: int | None = None, master: s
         return f"Deleted shape {n} ({label}) from {where}{d.note()}"
 
 
-@tool
+@tool(OVERWRITE)
 def format_text(path: str | None = None, *, slide: int | None = None, master: str | None = None,
                 shape: str | int, paragraphs: list[int] | None = None, match: str | None = None,
                 font: str | None = None, size: float | None = None, bold: bool | None = None,
@@ -1984,7 +2023,7 @@ def _role_shapes(page, role: str) -> list:
     return out
 
 
-@tool
+@tool(OVERWRITE)
 def format_all_text(path: str | None = None, *, role: TEXT_ROLES, slides: Slides | None = None,
                     master: str | None = None, masters_only: bool = False,
                     font: str | None = None, size: float | None = None, bold: bool | None = None,
@@ -2068,11 +2107,13 @@ def format_all_text(path: str | None = None, *, role: TEXT_ROLES, slides: Slides
 # --------------------------------------------------------------------------
 
 
-@tool
+@tool(READ)
 def read_sheet(path: str, sheet: str | None = None, range: str | None = None,
                formulas: bool = False) -> dict:
     """Read a spreadsheet range (e.g. 'A1:D20'; default: the whole used area) from a
-    sheet (default: the first). formulas=true returns formulas instead of values."""
+    sheet (default: the first). formulas=true returns formulas instead of values.
+    Read-only: never changes the file (if it isn't open in LibreOffice, a hidden
+    headless LibreOffice is started to read it)."""
     with _open(path) as d:
         _need(d, "spreadsheet")
         sh = _sheet(d.doc, sheet)
@@ -2081,7 +2122,7 @@ def read_sheet(path: str, sheet: str | None = None, range: str | None = None,
         return res
 
 
-@tool
+@tool(OVERWRITE)
 def write_cells(path: str, start_cell: str, rows: list[list[str | float | int | bool | None]],
                 sheet: str | None = None) -> str:
     """Write a block of values starting at start_cell (e.g. 'B2'). rows is a list of rows.
@@ -2121,7 +2162,7 @@ def _doc_info(doc) -> dict:
     return info
 
 
-@tool
+@tool(READ)
 def get_active_document() -> dict:
     """Which document you're looking at in LibreOffice (path, type, current slide or
     sheet, unsaved changes), plus every other open document."""
@@ -2140,7 +2181,7 @@ def get_active_document() -> dict:
         return res
 
 
-@tool
+@tool(READ)
 def read_active_document() -> str:
     """Read all text of the document you're looking at in LibreOffice, including
     unsaved ones (same format as read_document)."""
@@ -2149,7 +2190,7 @@ def read_active_document() -> str:
         return _read_text(Doc(doc, ctx, True))
 
 
-@tool
+@tool(READ)
 def get_selection() -> dict:
     """What's currently selected in the active LibreOffice window: text in Writer,
     cells in Calc, shapes/text in Impress (or the current slide if nothing is selected)."""
@@ -2185,7 +2226,7 @@ def get_selection() -> dict:
         return {"type": kind}
 
 
-@tool
+@tool(DESTRUCTIVE)
 def insert_text(text: str, replace_selection: bool = False,
                 at: Literal["cursor", "start", "end"] = "cursor") -> str:
     """Type text into the active LibreOffice window. Writer: at the cursor (or over the
@@ -2238,7 +2279,7 @@ def insert_text(text: str, replace_selection: bool = False,
         raise RuntimeError(f"Can't insert text into a {kind} document.")
 
 
-@tool
+@tool(OVERWRITE)
 def save_active(path: str | None = None) -> str:
     """Save the active LibreOffice document. With path, 'Save As' to that file
     (format from the extension, e.g. .pptx or .docx)."""
@@ -2255,7 +2296,7 @@ def save_active(path: str | None = None) -> str:
         return f"Saved as {p}"
 
 
-@tool
+@tool(OPEN)
 def open_file(path: str) -> dict:
     """Open a file in your LibreOffice window (or bring it to the front if already open)."""
     p = _abs(path)

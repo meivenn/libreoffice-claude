@@ -9,6 +9,7 @@ once they choose. Any failure means "deny"."""
 import json
 import os
 import sys
+import urllib.parse
 import urllib.request
 
 TOOL = {
@@ -28,6 +29,11 @@ def ask(args: dict) -> dict:
     url, token = os.environ.get("CLAUDELO_URL"), os.environ.get("CLAUDELO_TOKEN", "")
     if not url:
         return deny
+    # The token only ever goes to the chat window's own server on this machine
+    # (approvals.py binds 127.0.0.1); refuse to send it anywhere else.
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "http" or u.hostname not in ("127.0.0.1", "localhost"):
+        return {"behavior": "deny", "message": "Approval server is not on 127.0.0.1; refusing to send the token."}
     req = urllib.request.Request(url, data=json.dumps(args).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "X-Token": token})
     try:
