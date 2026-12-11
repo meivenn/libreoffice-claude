@@ -38,6 +38,15 @@ cd libreoffice-claude
 unopkg add --force dist/claude-libreoffice.oxt     # then restart LibreOffice
 ```
 
+Or download `claude-libreoffice-<version>.oxt` from the
+[releases page](https://github.com/meivenn/libreoffice-claude/releases) and
+`unopkg add --force` it. A release build doesn't know where you cloned the repo:
+it looks for the MCP server at `~/libreoffice-mcp/run.sh`, so clone there or set
+`"mcp_server"` in `~/.config/claude-libreoffice/config.json`.
+
+Maintainers: push a tag such as `v0.2.0` and the Release workflow builds the
+`.oxt` (with that version) and publishes it.
+
 ### Ask Claude (Ctrl+Alt+J or Claude ▸ Ask Claude…)
 
 Select some text (or cells, or a text box on a slide), press **Ctrl+Alt+J**, and
