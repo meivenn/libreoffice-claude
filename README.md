@@ -35,12 +35,12 @@ cd libreoffice-claude
 
 ```sh
 ./build-extension.sh
-unopkg add --force dist/claude-libreoffice.oxt     # then restart LibreOffice
+unopkg add --force -s dist/claude-libreoffice.oxt  # -s: skip the MIT license prompt; then restart LibreOffice
 ```
 
 Or download `claude-libreoffice-<version>.oxt` from the
 [releases page](https://github.com/meivenn/libreoffice-claude/releases) and
-`unopkg add --force` it. A release build doesn't know where you cloned the repo:
+`unopkg add --force -s` it. A release build doesn't know where you cloned the repo:
 it looks for the MCP server at `~/libreoffice-mcp/run.sh`, so clone there or set
 `"mcp_server"` in `~/.config/claude-libreoffice/config.json`.
 

@@ -14,6 +14,8 @@ if [ "$1" = "--release" ]; then
 else
   printf '{"mcp_server": "%s/run.sh"}\n' "$REPO" > "$INFO"
 fi
+mkdir -p extension/registration
+cp LICENSE extension/registration/license.txt
 cd extension
 find . -name __pycache__ -prune -o -type f -print | sed 's|^\./||' | sort |
   zip -q -X ../dist/claude-libreoffice.oxt -@

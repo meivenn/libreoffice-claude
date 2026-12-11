@@ -3,8 +3,23 @@
              xmlns:d="http://openoffice.org/extensions/description/2006"
              xmlns:xlink="http://www.w3.org/1999/xlink">
   <identifier value="io.github.meivenn.libreoffice-claude"/>
-  <version value="0.1.0"/>
+  <version value="0.1.1"/>
+  <platform value="linux_x86_64,linux_aarch64"/>
   <display-name><name lang="en">Claude for LibreOffice (unofficial)</name></display-name>
+  <publisher>
+    <name xlink:href="https://github.com/meivenn/libreoffice-claude" lang="en">meivenn</name>
+  </publisher>
+  <extension-description>
+    <src xlink:href="description/desc_en.txt" lang="en"/>
+  </extension-description>
+  <icon>
+    <default xlink:href="icons/claude-64.png"/>
+  </icon>
+  <registration>
+    <simple-license accept-by="admin" suppress-on-update="true" suppress-if-required="true">
+      <license-text xlink:href="registration/license.txt" lang="en"/>
+    </simple-license>
+  </registration>
   <dependencies>
     <d:OpenOffice.org-minimal-version value="4.0" d:name="OpenOffice.org 4.0"/>
   </dependencies>

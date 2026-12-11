@@ -1,0 +1,5 @@
+Use Claude inside LibreOffice Writer, Calc and Impress: a Claude menu, Ask Claude on the selection (Ctrl+Alt+J), a chat window (Ctrl+Alt+Space) and a chat panel in the sidebar.
+
+Requires Linux and Claude Code (the "claude" command) installed and logged in; no API key needed. Letting Claude edit the open document also needs the MCP server from https://github.com/meivenn/libreoffice-claude.
+
+Unofficial community project. Not affiliated with or endorsed by Anthropic or The Document Foundation.

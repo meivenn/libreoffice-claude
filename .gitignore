@@ -3,3 +3,4 @@ dist/
 __pycache__/
 *.pyc
 extension/pythonpath/claudelo/build_info.json
+extension/registration/
